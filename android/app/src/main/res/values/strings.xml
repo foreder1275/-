@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">안전보건 매뉴얼</string>
+    <string name="title_activity_main">안전보건 매뉴얼</string>
+    <string name="package_name">kr.co.yemc.safetymanual</string>
+    <string name="custom_url_scheme">kr.co.yemc.safetymanual</string>
+</resources>
