@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="여수엑스포관리(주) 안전보건 서류 진단 매뉴얼 아이콘">
+  <defs>
+    <linearGradient id="navyBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E3A8A" />
+      <stop offset="100%" stop-color="#172554" />
+    </linearGradient>
+    <linearGradient id="amberAccent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FBBF24" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+  </defs>
+  <!-- Full-bleed background with subtle rounded corner for standard icon -->
+  <rect width="512" height="512" rx="108" fill="url(#navyBg)" />
+  <!-- Safety Shield -->
+  <path
+    d="M256 76 L396 132 V252 C396 348 336 418 256 444 C176 418 116 348 116 252 V132 L256 76 Z"
+    fill="#FFFFFF"
+    fill-opacity="0.12"
+    stroke="#FFFFFF"
+    stroke-width="14"
+    stroke-linejoin="round"
+  />
+  <!-- Document & Checklist Inner Card -->
+  <rect x="174" y="156" width="164" height="196" rx="22" fill="#FFFFFF" />
+  <!-- Amber Top Accent Bar on Document -->
+  <rect x="206" y="140" width="100" height="30" rx="15" fill="url(#amberAccent)" />
+  <!-- Checklist Rows -->
+  <rect x="206" y="196" width="100" height="16" rx="8" fill="#1E3A8A" fill-opacity="0.22" />
+  <rect x="206" y="228" width="76" height="16" rx="8" fill="#1E3A8A" fill-opacity="0.22" />
+  <!-- Bold Safety Checkmark Badge -->
+  <circle cx="298" cy="304" r="52" fill="url(#amberAccent)" stroke="#FFFFFF" stroke-width="12" />
+  <path
+    d="M275 304 L291 320 L323 286"
+    fill="none"
+    stroke="#0F172A"
+    stroke-width="15"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

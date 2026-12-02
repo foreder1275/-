@@ -1,0 +1,680 @@
+import fs from 'node:fs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  COMPANY_DEPARTMENTS,
+  HAZARD_OPTIONS,
+  SAFETY_DOCUMENTS,
+} from '../data/documents';
+import {
+  EMERGENCY_CONTACTS,
+  FAQ_ITEMS,
+  INCIDENT_RESPONSE_STEPS,
+  INITIAL_SEED_CHECKLISTS,
+} from '../data/faqAndContacts';
+import {
+  filterFormTemplates,
+  FORM_TEMPLATES,
+  getFormsForDocument,
+} from '../data/forms';
+import {
+  filterIso45001Documents,
+  ISO45001_DOCUMENTS,
+} from '../data/iso45001';
+import {
+  buildChecklistPdfFileName,
+  buildChecklistReportData,
+  wrapCanvasText,
+} from './checklistExport';
+import {
+  detectDevicePlatform,
+  isStandaloneDisplayMode,
+} from './pwaHelpers';
+import {
+  calculateChecklistProgress,
+  createOrderChecklist,
+  filterRequiredDocuments,
+  searchAndFilterDocuments,
+  toggleHazardSelection,
+} from './safetyLogic';
+
+test('HAZARD_OPTIONS contains exactly 6 hazard choices including diving', () => {
+  assert.equal(HAZARD_OPTIONS.length, 6);
+  assert.deepEqual(
+    HAZARD_OPTIONS.map((h) => h.id),
+    ['none', 'hotwork', 'electrical', 'confined', 'height', 'diving']
+  );
+});
+
+test('toggleHazardSelection enforces mutual exclusivity with none', () => {
+  assert.deepEqual(toggleHazardSelection(['none'], 'height'), ['height']);
+  assert.deepEqual(toggleHazardSelection(['height'], 'hotwork'), [
+    'height',
+    'hotwork',
+  ]);
+  assert.deepEqual(toggleHazardSelection(['height', 'hotwork'], 'none'), [
+    'none',
+  ]);
+  assert.deepEqual(toggleHazardSelection(['height'], 'height'), ['none']);
+});
+
+test('filterRequiredDocuments for simple service with no hazards excludes construction and hazard-only docs', () => {
+  const matched = filterRequiredDocuments('service', ['none']);
+  const ids = new Set(matched.map((m) => m.document.id));
+
+  assert.equal(ids.has('doc-qualified-contractor'), true);
+  assert.equal(ids.has('doc-safety-plan'), true);
+  assert.equal(ids.has('doc-risk-assessment'), true);
+  assert.equal(ids.has('doc-tbm-log'), true);
+  assert.equal(ids.has('doc-ppe-check'), true);
+
+  // Construction-only and hazard-only should be excluded
+  assert.equal(ids.has('doc-safety-budget'), false);
+  assert.equal(ids.has('doc-ptw'), false);
+  assert.equal(ids.has('doc-work-plan'), false);
+  assert.equal(ids.has('doc-confined-program'), false);
+  assert.equal(ids.has('doc-diving-plan'), false);
+
+  // Duplicate doc-safety-level-eval is merged into doc-qualified-contractor
+  assert.equal(ids.has('doc-safety-level-eval'), false);
+  const evalDoc = matched.find(
+    (m) => m.document.id === 'doc-qualified-contractor'
+  );
+  assert.equal(evalDoc?.level, 'mandatory');
+  assert.equal(
+    evalDoc?.document.title,
+    '수급업체 안전보건 관리 평가표 (적격업체 선정)'
+  );
+  const evalText = JSON.stringify(evalDoc?.document);
+  for (const requiredPhrase of [
+    '안전보건관리체계 20점',
+    '실행수준 35점',
+    '운영관리 25점',
+    '재해발생 수준 20점',
+    '방폭',
+    'S등급',
+    '화재·폭발·질식',
+    'A등급',
+    '재해발생 위험',
+    'B등급',
+    '일반작업',
+    'C등급',
+  ]) {
+    assert.equal(
+      evalText.includes(requiredPhrase),
+      true,
+      `Missing evaluation criteria phrase: ${requiredPhrase}`
+    );
+  }
+});
+
+test('filterRequiredDocuments for construction with height and hotwork adds PTW, work plan, hotwork plan, special edu, and budget', () => {
+  const matched = filterRequiredDocuments('construction', ['height', 'hotwork']);
+  const ids = new Set(matched.map((m) => m.document.id));
+
+  assert.equal(ids.has('doc-safety-budget'), true);
+  assert.equal(ids.has('doc-ptw'), true);
+  assert.equal(ids.has('doc-work-plan'), true);
+  assert.equal(ids.has('doc-hotwork-plan'), true);
+  assert.equal(ids.has('doc-special-edu-health'), true);
+  assert.equal(ids.has('doc-hotwork-aftercheck'), true);
+
+  // Confined space, electrical & diving docs should NOT be included
+  assert.equal(ids.has('doc-confined-program'), false);
+  assert.equal(ids.has('doc-electrical-loto'), false);
+  assert.equal(ids.has('doc-diving-plan'), false);
+});
+
+test('filterRequiredDocuments for diving returns diving plan, diving log, PTW, and special edu', () => {
+  const divingDocs = new Set(
+    filterRequiredDocuments('maintenance', ['diving']).map((m) => m.document.id)
+  );
+  assert.equal(divingDocs.has('doc-diving-plan'), true);
+  assert.equal(divingDocs.has('doc-diving-log'), true);
+  assert.equal(divingDocs.has('doc-ptw'), true);
+  assert.equal(divingDocs.has('doc-special-edu-health'), true);
+  assert.equal(divingDocs.has('doc-confined-program'), false);
+});
+
+test('calculateChecklistProgress computes accurate totals and ignores irrelevant checked IDs', () => {
+  const matched = filterRequiredDocuments('service', ['none']);
+  const firstTwoIds = matched.slice(0, 2).map((m) => m.document.id);
+  const progress = calculateChecklistProgress(matched, [
+    ...firstTwoIds,
+    'doc-non-existent-or-filtered-out',
+  ]);
+
+  assert.equal(progress.totalCount, matched.length);
+  assert.equal(progress.checkedCount, 2);
+  assert.equal(
+    progress.percentage,
+    Math.round((2 / matched.length) * 100)
+  );
+  assert.equal(
+    progress.byStage.pre_contract.total +
+      progress.byStage.pre_work.total +
+      progress.byStage.during_work.total,
+    matched.length
+  );
+});
+
+test('searchAndFilterDocuments filters by Korean keyword, stage, and owner', () => {
+  const confinedResults = searchAndFilterDocuments(SAFETY_DOCUMENTS, {
+    query: '밀폐',
+    stage: 'all',
+    owner: 'all',
+  });
+  assert.equal(confinedResults.length >= 2, true);
+  assert.equal(
+    confinedResults.some((d) => d.id === 'doc-confined-program'),
+    true
+  );
+
+  const divingResults = searchAndFilterDocuments(SAFETY_DOCUMENTS, {
+    query: '잠수',
+    stage: 'all',
+    owner: 'all',
+  });
+  assert.equal(divingResults.length >= 2, true);
+  assert.equal(
+    divingResults.some((d) => d.id === 'doc-diving-plan'),
+    true
+  );
+  assert.equal(
+    divingResults.some((d) => d.id === 'doc-diving-log'),
+    true
+  );
+
+  const preContractOwner = searchAndFilterDocuments(SAFETY_DOCUMENTS, {
+    query: '',
+    stage: 'pre_contract',
+    owner: '발주부서',
+  });
+  assert.equal(
+    preContractOwner.every(
+      (d) => d.stage === 'pre_contract' && d.owner === '발주부서'
+    ),
+    true
+  );
+});
+
+test('createOrderChecklist validates non-empty title and filters stale checked IDs', () => {
+  assert.throws(
+    () =>
+      createOrderChecklist({
+        title: '   ',
+        vendorName: '테스트업체',
+        department: '사업운영부',
+        contractType: 'service',
+        hazards: ['none'],
+        checkedDocIds: [],
+      }),
+    /발주 건명/
+  );
+
+  const project = createOrderChecklist({
+    title: '국제관 옥상 방수공사',
+    vendorName: '(주)여수건설',
+    department: '시설안전부',
+    contractType: 'construction',
+    hazards: ['height'],
+    checkedDocIds: ['doc-qualified-contractor', 'doc-confined-program'],
+  });
+
+  assert.equal(project.title, '국제관 옥상 방수공사');
+  assert.equal(project.department, '시설안전부');
+  assert.deepEqual(project.checkedDocIds, ['doc-qualified-contractor']);
+});
+
+test('FORM_TEMPLATES registers all 15 official forms and filters cleanly', () => {
+  assert.equal(FORM_TEMPLATES.length, 15);
+
+  const preContractForms = filterFormTemplates(FORM_TEMPLATES, {
+    query: '',
+    stage: 'pre_contract',
+  });
+  assert.equal(preContractForms.length, 6);
+
+  const preWorkForms = filterFormTemplates(FORM_TEMPLATES, {
+    query: '',
+    stage: 'pre_work',
+  });
+  assert.equal(preWorkForms.length, 6);
+  assert.equal(
+    preWorkForms.some((f) => f.id === 'form-confined-suffocation-checklist'),
+    true
+  );
+
+  const suffocationSearch = filterFormTemplates(FORM_TEMPLATES, {
+    query: '질식사고',
+    stage: 'pre_work',
+  });
+  assert.equal(
+    suffocationSearch.some((f) => f.id === 'form-confined-suffocation-checklist'),
+    true
+  );
+
+  const confinedProgramForms = getFormsForDocument('doc-confined-program');
+  assert.equal(
+    confinedProgramForms.some(
+      (f) => f.id === 'form-confined-suffocation-checklist'
+    ),
+    true
+  );
+
+  const confinedGasLogForms = getFormsForDocument('doc-confined-gas-log');
+  assert.equal(
+    confinedGasLogForms.some(
+      (f) => f.id === 'form-confined-suffocation-checklist'
+    ),
+    true
+  );
+
+  const duringWorkForms = filterFormTemplates(FORM_TEMPLATES, {
+    query: '',
+    stage: 'during_work',
+  });
+  assert.equal(duringWorkForms.length, 3);
+  assert.deepEqual(
+    duringWorkForms.map((f) => f.id),
+    [
+      'form-tbm-log',
+      'form-emergency-contact-network',
+      'form-worker-work-stop-notice',
+    ]
+  );
+
+  const emergencySearch = filterFormTemplates(FORM_TEMPLATES, {
+    query: '비상연락망',
+    stage: 'during_work',
+  });
+  assert.equal(
+    emergencySearch.some((f) => f.id === 'form-emergency-contact-network'),
+    true
+  );
+
+  const workStopSearch = filterFormTemplates(FORM_TEMPLATES, {
+    query: '작업중지권',
+    stage: 'during_work',
+  });
+  assert.equal(
+    workStopSearch.some((f) => f.id === 'form-worker-work-stop-notice'),
+    true
+  );
+
+  const emergencyDocForms = getFormsForDocument('doc-emergency-stop-notice');
+  assert.equal(
+    emergencyDocForms.some((f) => f.id === 'form-emergency-contact-network'),
+    true
+  );
+  assert.equal(
+    emergencyDocForms.some((f) => f.id === 'form-worker-work-stop-notice'),
+    true
+  );
+
+  const divingForms = filterFormTemplates(FORM_TEMPLATES, {
+    query: '잠수',
+    stage: 'all',
+  });
+  assert.equal(divingForms.length, 1);
+  assert.equal(divingForms[0].id, 'form-ptw-bundle');
+
+  const specialTermsForms = filterFormTemplates(FORM_TEMPLATES, {
+    query: '계약특수조건',
+    stage: 'all',
+  });
+  assert.equal(specialTermsForms.length, 1);
+  assert.equal(specialTermsForms[0].id, 'form-safety-special-terms');
+
+  const pledgeSearchForms = filterFormTemplates(FORM_TEMPLATES, {
+    query: '이행서약서',
+    stage: 'all',
+  });
+  assert.equal(
+    pledgeSearchForms.some((f) => f.id === 'form-safety-pledge'),
+    true
+  );
+
+  const councilSearchForms = filterFormTemplates(FORM_TEMPLATES, {
+    query: '안전보건협의체',
+    stage: 'pre_work',
+  });
+  assert.equal(
+    councilSearchForms.some((f) => f.id === 'form-safety-council-plan-minutes'),
+    true
+  );
+
+  const infoConfirmForms = filterFormTemplates(FORM_TEMPLATES, {
+    query: '정보 제공 확인서',
+    stage: 'pre_work',
+  });
+  assert.equal(
+    infoConfirmForms.some((f) => f.id === 'form-safety-info-confirmation'),
+    true
+  );
+
+  const councilRelatedForms = getFormsForDocument('doc-safety-council');
+  assert.equal(
+    councilRelatedForms.some((f) => f.id === 'form-safety-council-plan-minutes'),
+    true
+  );
+  assert.equal(
+    councilRelatedForms.some((f) => f.id === 'form-safety-info-confirmation'),
+    true
+  );
+
+  const riskForms = getFormsForDocument('doc-risk-assessment');
+  assert.equal(riskForms.length, 1);
+  assert.equal(riskForms[0].id, 'form-risk-assessment-bundle');
+
+  const pledgeForms = getFormsForDocument('doc-safety-pledge');
+  assert.equal(pledgeForms[0]?.id, 'form-safety-pledge');
+  assert.equal(
+    pledgeForms.some((f) => f.id === 'form-safety-special-terms'),
+    true
+  );
+
+  const planForms = getFormsForDocument('doc-safety-plan');
+  assert.equal(planForms.some((f) => f.id === 'form-safety-management-plan'), true);
+
+  const evalForms = getFormsForDocument('doc-qualified-contractor');
+  assert.equal(
+    evalForms.some((f) => f.id === 'form-contractor-safety-eval'),
+    true
+  );
+  assert.equal(
+    evalForms.some((f) => f.id === 'form-safety-level-eval-guide'),
+    true
+  );
+});
+
+test('Official 4 departments are registered and no legacy department names remain', () => {
+  const deptNames = COMPANY_DEPARTMENTS.map((d) => d.name).sort();
+  assert.deepEqual(deptNames, ['감사팀', '경영기획부', '사업운영부', '시설안전부']);
+
+  const allText = JSON.stringify({
+    SAFETY_DOCUMENTS,
+    FAQ_ITEMS,
+    EMERGENCY_CONTACTS,
+    INCIDENT_RESPONSE_STEPS,
+    INITIAL_SEED_CHECKLISTS,
+  });
+
+  for (const legacy of [
+    '안전보건관리팀',
+    '안전보건총괄팀',
+    '시설관리팀',
+    '시설운영팀',
+    '총무경영팀',
+    '남해테크시스템',
+    '여수클린',
+  ]) {
+    assert.equal(
+      allText.includes(legacy),
+      false,
+      `Legacy name found: ${legacy}`
+    );
+  }
+
+  for (const vendor of [
+    '흥안실업(주)',
+    '(주)동성엘레베이터',
+    '(주)사람과기술',
+    '(주)신성CNS',
+  ]) {
+    assert.equal(
+      allText.includes(vendor),
+      true,
+      `Official vendor missing: ${vendor}`
+    );
+  }
+
+  const safetyDept = EMERGENCY_CONTACTS.find((c) => c.id === 'contact-safety-dept');
+  assert.equal(safetyDept?.role, '안전보건 총괄');
+  assert.deepEqual(safetyDept?.phones, ['061-659-2041', '061-659-2042']);
+
+  const yemcNames = EMERGENCY_CONTACTS.filter((c) => c.category === 'internal').map(
+    (c) => c.name
+  );
+  assert.deepEqual(yemcNames, [
+    '시설안전부',
+    '당직실 (야간·휴일)',
+    '박람회장 방재실',
+  ]);
+
+  const ygpaContacts = EMERGENCY_CONTACTS.filter((c) => c.category === 'ygpa');
+  assert.equal(ygpaContacts.length, 2);
+  assert.deepEqual(ygpaContacts[0].phones, [
+    '061-797-4548',
+    '061-797-4563',
+    '010-2985-2134',
+  ]);
+
+  const coastGuard = EMERGENCY_CONTACTS.find(
+    (c) => c.id === 'contact-yeosu-coastguard'
+  );
+  assert.deepEqual(coastGuard?.phones, ['061-840-2442', '061-840-2342']);
+
+  const moel = EMERGENCY_CONTACTS.find((c) => c.id === 'contact-moel');
+  assert.equal(moel?.name, '고용노동부 여수지청 산재예방감독과');
+  assert.equal(moel?.phone, '061-650-0136');
+
+  const kosha = EMERGENCY_CONTACTS.find((c) => c.id === 'contact-kosha');
+  assert.equal(kosha?.role, '위험성평가 기술지원 및 밀폐공간 장비 대여 등');
+});
+
+test('Verified current Korean OSH Act and SAPA citations have no outdated or misnumbered articles', () => {
+  const byId = new Map(SAFETY_DOCUMENTS.map((d) => [d.id, d]));
+
+  // Art. 64(2) joint inspection + Art. 172 fine (5M KRW), Art. 65(1) -> Art. 170 fine
+  const joint = byId.get('doc-joint-inspection');
+  assert.equal(joint?.legalBasis.includes('제64조 제1항 제2호'), true);
+  assert.equal(joint?.legalBasis.includes('제2항 (합동점검)'), true);
+  assert.equal(joint?.nonComplianceRisk.includes('제172조'), true);
+
+  const council = byId.get('doc-safety-council');
+  assert.equal(council?.nonComplianceRisk.includes('제172조'), true);
+  assert.equal(council?.nonComplianceRisk.includes('제170조'), true);
+
+  // Special education fine cap: 30M KRW (Art. 175(2))
+  const specialEdu = byId.get('doc-special-edu-health');
+  assert.equal(specialEdu?.nonComplianceRisk.includes('3천만 원 이하'), true);
+
+  // Diving uses diving rules (533, 536의2, 544~548), NOT high-pressure chamber rules (549/551)
+  const divingPlan = byId.get('doc-diving-plan');
+  const divingLog = byId.get('doc-diving-log');
+  assert.equal(divingPlan?.legalBasis.includes('제544조~제548조'), true);
+  assert.equal(divingLog?.legalBasis.includes('제536조의2'), true);
+  assert.equal(divingLog?.legalBasis.includes('제549조'), false);
+  assert.equal(divingLog?.legalBasis.includes('제551조'), false);
+
+  // Confined space uses updated statutory name & Art. 621 headcount
+  const confinedProgram = byId.get('doc-confined-program');
+  const confinedLog = byId.get('doc-confined-gas-log');
+  assert.equal(confinedProgram?.title, '밀폐공간 작업 프로그램 및 가스측정 계획');
+  assert.equal(confinedLog?.legalBasis.includes('제621조'), true);
+
+  // Serious accident immediate reporting uses OSH Act 3-month threshold
+  const faq8 = FAQ_ITEMS.find((f) => f.id === 'faq-8');
+  assert.equal(faq8?.answer.includes('3개월 이상 요양'), true);
+  assert.equal(faq8?.answer.includes('6개월 이상 치료'), true);
+});
+
+test('checklistExport builds accurate report data, sanitized PDF filename, and wrapped text', () => {
+  const seed = INITIAL_SEED_CHECKLISTS[0];
+  const fixedDate = new Date('2026-11-30T09:00:00+09:00');
+  const report = buildChecklistReportData(seed, fixedDate);
+
+  assert.equal(report.title, seed.title);
+  assert.equal(report.department, '사업운영부');
+  assert.equal(report.vendorName, '흥안실업(주)');
+  assert.equal(report.stages.length, 3);
+  const totalFromStages = report.stages.reduce((sum, s) => sum + s.totalCount, 0);
+  const checkedFromStages = report.stages.reduce(
+    (sum, s) => sum + s.checkedCount,
+    0
+  );
+  assert.equal(totalFromStages, report.totalCount);
+  assert.equal(checkedFromStages, report.checkedCount);
+
+  const fileName = buildChecklistPdfFileName('빅오/해상:점검*공사?', fixedDate);
+  assert.equal(fileName, '여수엑스포관리_체크리스트_빅오해상점검공사_20261130.pdf');
+
+  const wrapped = wrapCanvasText('가나다라마바사아자차', 40, (s) => s.length * 10);
+  assert.deepEqual(wrapped, ['가나다라', '마바사아', '자차']);
+});
+
+test('ISO45001_DOCUMENTS registers 3 사규, M-01, P-01~P-15, G-01~G-26 in order and filters by level and keyword', () => {
+  assert.equal(ISO45001_DOCUMENTS.length, 45);
+
+  const regulations = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '',
+    level: 'regulation',
+  });
+  const manuals = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '',
+    level: 'manual',
+  });
+  const procedures = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '',
+    level: 'procedure',
+  });
+  const guides = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '',
+    level: 'guide',
+  });
+
+  assert.equal(regulations.length, 3);
+  assert.equal(manuals.length, 1);
+  assert.equal(procedures.length, 15);
+  assert.equal(guides.length, 26);
+
+  assert.deepEqual(
+    regulations.map((d) => d.docCode),
+    ['규정 제30호', '규정 제31호', '규정 제69호']
+  );
+
+  assert.deepEqual(
+    procedures.map((d) => d.docCode),
+    Array.from({ length: 15 }, (_, idx) => `P-${String(idx + 1).padStart(2, '0')}`)
+  );
+
+  assert.deepEqual(
+    guides.map((d) => d.docCode),
+    Array.from({ length: 26 }, (_, idx) => `G-${String(idx + 1).padStart(2, '0')}`)
+  );
+
+  const regSearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '산업안전보건 관리규정',
+    level: 'regulation',
+  });
+  assert.equal(regSearch.length, 1);
+  assert.equal(regSearch[0].docCode, '규정 제69호');
+
+  const auditSearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '내부심사',
+    level: 'procedure',
+  });
+  assert.equal(auditSearch.some((d) => d.docCode === 'P-06'), true);
+
+  const eduSearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '교육훈련',
+    level: 'procedure',
+  });
+  assert.equal(eduSearch.length, 1);
+  assert.equal(eduSearch[0].docCode, 'P-11');
+
+  const g01Search = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '공연',
+    level: 'guide',
+  });
+  assert.equal(g01Search.length, 1);
+  assert.equal(g01Search[0].docCode, 'G-01');
+
+  const confinedSearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '밀폐공간',
+    level: 'guide',
+  });
+  assert.equal(confinedSearch.some((d) => d.docCode === 'G-21'), true);
+
+  const vdtSearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: 'VDT',
+    level: 'guide',
+  });
+  assert.equal(vdtSearch.length, 1);
+  assert.equal(vdtSearch[0].docCode, 'G-24');
+
+  const contractorGuideSearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '도급인',
+    level: 'guide',
+  });
+  assert.equal(contractorGuideSearch.some((d) => d.docCode === 'G-26'), true);
+
+  const ptwSearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '안전작업허가',
+    level: 'guide',
+  });
+  assert.equal(ptwSearch.length, 1);
+  assert.equal(ptwSearch[0].docCode, 'G-16');
+  assert.equal(ptwSearch[0].revisedDate, '2026.11.25.');
+});
+
+test('PWA helpers detect mobile, tablet, and desktop accurately and required PWA icon files exist with exact PNG dimensions', () => {
+  assert.deepEqual(
+    detectDevicePlatform(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+      5
+    ),
+    { device: 'mobile', isIOS: true, isAndroid: false }
+  );
+  assert.deepEqual(
+    detectDevicePlatform(
+      'Mozilla/5.0 (Linux; Android 14; SM-S928N) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
+      5
+    ),
+    { device: 'mobile', isIOS: false, isAndroid: true }
+  );
+  assert.deepEqual(
+    detectDevicePlatform(
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15',
+      5
+    ),
+    { device: 'tablet', isIOS: true, isAndroid: false }
+  );
+  assert.deepEqual(
+    detectDevicePlatform(
+      'Mozilla/5.0 (Linux; Android 14; SM-X910) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+      5
+    ),
+    { device: 'tablet', isIOS: false, isAndroid: true }
+  );
+  assert.deepEqual(
+    detectDevicePlatform(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+      0
+    ),
+    { device: 'desktop', isIOS: false, isAndroid: false }
+  );
+
+  assert.equal(isStandaloneDisplayMode(true, false), true);
+  assert.equal(isStandaloneDisplayMode(false, true), true);
+  assert.equal(isStandaloneDisplayMode(false, false), false);
+
+  assert.equal(fs.existsSync('public/icon.svg'), true);
+  const expectedPngs: [string, number, number][] = [
+    ['public/pwa-192x192.png', 192, 192],
+    ['public/pwa-512x512.png', 512, 512],
+    ['public/pwa-maskable-512x512.png', 512, 512],
+    ['public/apple-touch-icon.png', 180, 180],
+  ];
+  for (const [filePath, width, height] of expectedPngs) {
+    const buf = fs.readFileSync(filePath);
+    assert.equal(
+      buf.slice(0, 8).toString('hex'),
+      '89504e470d0a1a0a',
+      `${filePath} must be a valid PNG`
+    );
+    assert.equal(buf.readUInt32BE(16), width, `${filePath} width mismatch`);
+    assert.equal(buf.readUInt32BE(20), height, `${filePath} height mismatch`);
+  }
+});
