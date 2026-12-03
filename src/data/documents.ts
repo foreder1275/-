@@ -87,7 +87,7 @@ export const HAZARD_OPTIONS: HazardOption[] = [
     id: 'none',
     label: '일반작업',
     shortLabel: '일반작업',
-    detail: '밀폐공간, 정전, 굴착, 방사선, 고소, 중장비',
+    detail: '고위험 작업 외 일반작업',
   },
   {
     id: 'hotwork',
@@ -117,7 +117,7 @@ export const HAZARD_OPTIONS: HazardOption[] = [
     id: 'diving',
     label: '잠수작업',
     shortLabel: '잠수작업',
-    detail: '빅오(Big-O) 해상무대 수중 점검, 부잔교·안벽·수중 배관 잠수작업',
+    detail: '해상무대 수중 점검, 부잔교·안벽·수중 배관 잠수작업',
   },
 ];
 

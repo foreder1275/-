@@ -1,6 +1,5 @@
 import { Plus } from 'lucide-react';
 import type { TabId } from '../types/safety';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarProps {
   activeTab: TabId;
@@ -82,20 +81,17 @@ export function TopBar({
           })}
         </nav>
 
-        {/* Zone 3: Cross-device PWA Install + Primary Save Action */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <PWAInstallButton />
-          <button
-            type="button"
-            onClick={onQuickCreate}
-            aria-label="발주 체크리스트 저장"
-            className="inline-flex items-center gap-1 sm:gap-1.5 min-h-[36px] lg:min-h-[40px] px-2.5 sm:px-3 lg:px-4 py-1.5 text-xs lg:text-sm font-semibold rounded-lg bg-[#F59E0B] text-slate-950 hover:bg-amber-400 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-          >
-            <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span className="sm:hidden">저장</span>
-            <span className="hidden sm:inline">발주 저장</span>
-          </button>
-        </div>
+        {/* Zone 3: Primary Save Action */}
+        <button
+          type="button"
+          onClick={onQuickCreate}
+          aria-label="발주 체크리스트 저장"
+          className="inline-flex items-center gap-1 sm:gap-1.5 min-h-[36px] lg:min-h-[40px] px-2.5 sm:px-3 lg:px-4 py-1.5 text-xs lg:text-sm font-semibold rounded-lg bg-[#F59E0B] text-slate-950 hover:bg-amber-400 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="sm:hidden">저장</span>
+          <span className="hidden sm:inline">발주 저장</span>
+        </button>
       </div>
     </header>
   );
