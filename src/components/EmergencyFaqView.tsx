@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ChevronDown,
   Download,
+  Loader2,
   Phone,
   ShieldAlert,
 } from 'lucide-react';
@@ -14,6 +15,7 @@ import {
   INCIDENT_RESPONSE_STEPS,
 } from '../data/faqAndContacts';
 import type { EmergencyContact, FaqItem } from '../types/safety';
+import { downloadFileFromUrl } from '../utils/fileDownload';
 
 type FaqCategory = FaqItem['category'] | '전체';
 
@@ -97,6 +99,17 @@ function ContactRow({
 export function EmergencyFaqView() {
   const [selectedCategory, setSelectedCategory] = useState<FaqCategory>('전체');
   const [openFaqId, setOpenFaqId] = useState<string | null>(FAQ_ITEMS[0].id);
+  const [downloadingChart, setDownloadingChart] = useState(false);
+
+  const handleDownloadChart = async () => {
+    if (downloadingChart) return;
+    setDownloadingChart(true);
+    await downloadFileFromUrl(
+      ACCIDENT_CHART_PDF_URL,
+      '여수광양항만공사_여수엑스포관리_사고상황관리체계도.pdf'
+    );
+    setDownloadingChart(false);
+  };
 
   const yemcContacts = useMemo(
     () => EMERGENCY_CONTACTS.filter((c) => c.category === 'internal'),
@@ -221,14 +234,27 @@ export function EmergencyFaqView() {
               최초 상황전파는 유·무선을 활용하고, 사건·사고 상황보고서(서식)를 활용하여 세부사항을 전파합니다.
             </p>
           </div>
-          <a
-            href={ACCIDENT_CHART_PDF_URL}
-            download="여수광양항만공사_여수엑스포관리_사고상황관리체계도.pdf"
-            className="self-start sm:self-auto min-h-[40px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+          <button
+            type="button"
+            disabled={downloadingChart}
+            onClick={() => void handleDownloadChart()}
+            className="self-start sm:self-auto min-h-[40px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-70 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >
-            <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>체계도 PDF 저장</span>
-          </a>
+            {downloadingChart ? (
+              <>
+                <Loader2
+                  className="w-3.5 h-3.5 shrink-0 animate-spin"
+                  aria-hidden="true"
+                />
+                <span>저장 중...</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>체계도 PDF 저장</span>
+              </>
+            )}
+          </button>
         </div>
 
         {/* Structured Propagation Flow */}

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import type { FormTemplate } from '../types/safety';
+import { downloadFileFromUrl } from '../utils/fileDownload';
 
 type PdfPreviewDocument = Pick<
   FormTemplate,
@@ -187,6 +188,29 @@ export function PdfPreviewModal({
   const [zoom, setZoom] = useState(1);
   const [baseWidth, setBaseWidth] = useState(720);
   const [reloadKey, setReloadKey] = useState(0);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
+
+  const handleDownload = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    setDownloadStatus(null);
+    const result = await downloadFileFromUrl(
+      form.fileUrl,
+      form.downloadFileName
+    );
+    setDownloading(false);
+    if (result.ok && !result.cancelled) {
+      setDownloadStatus(
+        result.method === 'android-native'
+          ? '기기 다운로드 폴더에 저장되었습니다.'
+          : '다운로드를 시작했습니다.'
+      );
+      window.setTimeout(() => setDownloadStatus(null), 3500);
+    } else if (!result.ok) {
+      setDownloadStatus(result.errorMessage || '다운로드에 실패했습니다.');
+    }
+  };
 
   // Close on Escape
   useEffect(() => {
@@ -422,17 +446,30 @@ export function PdfPreviewModal({
         {/* Footer */}
         <div className="px-4 sm:px-5 py-3 border-t border-slate-200 bg-white flex items-center justify-between gap-3 pb-safe shrink-0">
           <span className="text-xs text-slate-500 truncate">
-            {form.downloadFileName}
+            {downloadStatus ?? form.downloadFileName}
           </span>
           <div className="flex items-center gap-2 shrink-0">
-            <a
-              href={form.fileUrl}
-              download={form.downloadFileName}
-              className="min-h-[44px] px-4 rounded-xl bg-[#1E3A8A] text-white text-xs sm:text-sm font-bold hover:bg-[#1E40AF] inline-flex items-center gap-1.5 whitespace-nowrap"
+            <button
+              type="button"
+              onClick={() => void handleDownload()}
+              disabled={downloading}
+              className="min-h-[44px] px-4 rounded-xl bg-[#1E3A8A] text-white text-xs sm:text-sm font-bold hover:bg-[#1E40AF] disabled:opacity-70 inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>다운로드</span>
-            </a>
+              {downloading ? (
+                <>
+                  <Loader2
+                    className="w-4 h-4 shrink-0 animate-spin"
+                    aria-hidden="true"
+                  />
+                  <span>저장 중...</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>다운로드</span>
+                </>
+              )}
+            </button>
             <button
               type="button"
               onClick={onClose}

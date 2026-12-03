@@ -78,11 +78,12 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "index.html",
-    "revision": "0.ikdjugaelg8"
+    "revision": "0.lpu0ccoarf"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
-    allowlist: [/^\/$/]
+    allowlist: [/^\/$/],
+    denylist: [/^\/assets\//, /^\/pdfjs\//, /\.pdf$/i]
   }));
   workbox.registerRoute(({
     url
@@ -92,7 +93,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
       maxEntries: 80,
       maxAgeSeconds: 2592000
     }), new workbox.CacheableResponsePlugin({
-      statuses: [0, 200]
+      statuses: [200]
     })]
   }), 'GET');
   workbox.registerRoute(({

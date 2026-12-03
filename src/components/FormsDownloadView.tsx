@@ -1,8 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Download, Eye, FileText, Search, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Download,
+  Eye,
+  FileText,
+  Loader2,
+  Search,
+  X,
+} from 'lucide-react';
 import { STAGES } from '../data/documents';
 import { filterFormTemplates, FORM_TEMPLATES } from '../data/forms';
 import type { FormTemplate, StageId } from '../types/safety';
+import { downloadFileFromUrl } from '../utils/fileDownload';
 import { PdfPreviewModal } from './PdfPreviewModal';
 
 const STAGE_THEME: Record<
@@ -68,6 +77,46 @@ export function FormsDownloadView() {
   const [query, setQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<StageId | 'all'>('all');
   const [previewForm, setPreviewForm] = useState<FormTemplate | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadFeedback, setDownloadFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const handleDownloadForm = async (form: FormTemplate) => {
+    if (downloadingId) return;
+    setDownloadingId(form.id);
+    setDownloadFeedback(null);
+    const result = await downloadFileFromUrl(
+      form.fileUrl,
+      form.downloadFileName
+    );
+    setDownloadingId(null);
+
+    if (result.ok) {
+      if (!result.cancelled) {
+        setDownloadFeedback({
+          type: 'success',
+          message:
+            result.method === 'android-native'
+              ? `기기 다운로드 폴더에 저장되었습니다: ${result.fileName}`
+              : `다운로드를 시작했습니다: ${result.fileName}`,
+        });
+        window.setTimeout(() => {
+          setDownloadFeedback((prev) =>
+            prev?.message.includes(result.fileName) ? null : prev
+          );
+        }, 4000);
+      }
+    } else {
+      setDownloadFeedback({
+        type: 'error',
+        message:
+          result.errorMessage ||
+          '양식 다운로드에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+      });
+    }
+  };
 
   const filteredForms = useMemo(
     () =>
@@ -290,19 +339,66 @@ export function FormsDownloadView() {
                     <Eye className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>미리보기</span>
                   </button>
-                  <a
-                    href={form.fileUrl}
-                    download={form.downloadFileName}
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadForm(form)}
+                    disabled={downloadingId === form.id}
                     aria-label={`${form.title} 다운로드`}
-                    className="flex-1 min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] active:scale-[0.99] transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#1E3A8A]"
+                    className="flex-1 min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] active:scale-[0.99] disabled:opacity-70 transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#1E3A8A]"
                   >
-                    <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>양식 다운로드</span>
-                  </a>
+                    {downloadingId === form.id ? (
+                      <>
+                        <Loader2
+                          className="w-4 h-4 shrink-0 animate-spin"
+                          aria-hidden="true"
+                        />
+                        <span>저장 중...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download
+                          className="w-4 h-4 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>양식 다운로드</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               </article>
             );
           })}
+        </div>
+      )}
+
+      {/* Download Feedback Toast */}
+      {downloadFeedback && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-[92vw] sm:max-w-md px-4 py-3 rounded-xl shadow-lg border text-xs sm:text-sm font-semibold flex items-center gap-2 ${
+            downloadFeedback.type === 'success'
+              ? 'bg-slate-900 text-white border-slate-700'
+              : 'bg-red-950 text-white border-red-800'
+          }`}
+        >
+          <CheckCircle2
+            className={`w-4 h-4 shrink-0 ${
+              downloadFeedback.type === 'success'
+                ? 'text-emerald-400'
+                : 'text-amber-300'
+            }`}
+            aria-hidden="true"
+          />
+          <span className="truncate">{downloadFeedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setDownloadFeedback(null)}
+            aria-label="알림 닫기"
+            className="ml-1 p-1 text-slate-300 hover:text-white shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

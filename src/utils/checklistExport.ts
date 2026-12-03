@@ -1,5 +1,6 @@
 import { STAGES } from '../data/documents';
 import type { OrderChecklist, StageId } from '../types/safety';
+import { downloadPdfBlob } from './fileDownload';
 import {
   calculateChecklistProgress,
   filterRequiredDocuments,
@@ -701,6 +702,7 @@ export async function exportChecklistToPdf(
     pdf.addImage(imgData, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
   });
 
-  pdf.save(fileName);
+  const pdfBlob = pdf.output('blob');
+  await downloadPdfBlob(pdfBlob, fileName);
   return fileName;
 }

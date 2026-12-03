@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -7,12 +7,14 @@ import {
   Circle,
   Download,
   Lightbulb,
+  Loader2,
   Scale,
   X,
 } from 'lucide-react';
 import { STAGES } from '../data/documents';
 import { getFormsForDocument } from '../data/forms';
 import type { RequirementLevel, SafetyDocument } from '../types/safety';
+import { downloadFileFromUrl } from '../utils/fileDownload';
 
 interface DocumentDetailModalProps {
   document: SafetyDocument | null;
@@ -42,10 +44,25 @@ export function DocumentDetailModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [doc, onClose]);
 
+  const [downloadingFormId, setDownloadingFormId] = useState<string | null>(
+    null
+  );
+
   if (!doc) return null;
 
   const stageMeta = STAGES.find((s) => s.id === doc.stage);
   const relatedForms = getFormsForDocument(doc.id);
+
+  const handleDownloadRelatedForm = async (
+    formId: string,
+    fileUrl: string,
+    downloadFileName: string
+  ) => {
+    if (downloadingFormId) return;
+    setDownloadingFormId(formId);
+    await downloadFileFromUrl(fileUrl, downloadFileName);
+    setDownloadingFormId(null);
+  };
 
   return (
     <div
@@ -190,18 +207,40 @@ export function DocumentDetailModal({
               </p>
               <div className="space-y-2">
                 {relatedForms.map((form) => (
-                  <a
+                  <button
                     key={form.id}
-                    href={form.fileUrl}
-                    download={form.downloadFileName}
-                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 border border-blue-200/80 text-xs sm:text-sm font-semibold text-[#1E3A8A] flex items-center justify-between gap-2 transition-colors"
+                    type="button"
+                    disabled={downloadingFormId === form.id}
+                    onClick={() =>
+                      void handleDownloadRelatedForm(
+                        form.id,
+                        form.fileUrl,
+                        form.downloadFileName
+                      )
+                    }
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 disabled:opacity-70 border border-blue-200/80 text-xs sm:text-sm font-semibold text-[#1E3A8A] flex items-center justify-between gap-2 transition-colors text-left"
                   >
                     <span className="truncate">{form.title}</span>
                     <span className="inline-flex items-center gap-1 font-bold whitespace-nowrap shrink-0">
-                      <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>{form.fileType}</span>
+                      {downloadingFormId === form.id ? (
+                        <>
+                          <Loader2
+                            className="w-4 h-4 shrink-0 animate-spin"
+                            aria-hidden="true"
+                          />
+                          <span>저장 중...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download
+                            className="w-4 h-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>{form.fileType}</span>
+                        </>
+                      )}
                     </span>
-                  </a>
+                  </button>
                 ))}
               </div>
             </section>

@@ -31,6 +31,12 @@ import {
   isStandaloneDisplayMode,
 } from './pwaHelpers';
 import {
+  detectDownloadEnvironment,
+  sanitizeDownloadFileName,
+  selectDownloadStrategy,
+  uint8ArrayToBase64,
+} from './fileDownload';
+import {
   calculateChecklistProgress,
   createOrderChecklist,
   filterRequiredDocuments,
@@ -678,3 +684,84 @@ test('PWA helpers detect mobile, tablet, and desktop accurately and required PWA
     assert.equal(buf.readUInt32BE(20), height, `${filePath} height mismatch`);
   }
 });
+
+test('fileDownload selects mobile-safe download strategies, encodes base64 cleanly, and all registered PDFs exist', () => {
+  assert.equal(
+    sanitizeDownloadFileName('여수엑스포관리/양식:평가표*.pdf'),
+    '여수엑스포관리_양식_평가표_.pdf'
+  );
+  assert.equal(sanitizeDownloadFileName('표준양식'), '표준양식.pdf');
+  assert.equal(sanitizeDownloadFileName('   '), 'document.pdf');
+
+  // 1. Installed Android APK (Capacitor WebView) -> native Android MediaStore bridge
+  assert.equal(
+    selectDownloadStrategy(
+      detectDownloadEnvironment({
+        userAgent:
+          'Mozilla/5.0 (Linux; Android 14; SM-S928N; wv) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
+        hasAndroidNativeBridge: true,
+        canShareFiles: false,
+      })
+    ),
+    'android-native'
+  );
+
+  // 2. iOS Safari / PWA with Web Share Level 2 -> native Share/Save sheet
+  assert.equal(
+    selectDownloadStrategy(
+      detectDownloadEnvironment({
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+        maxTouchPoints: 5,
+        hasAndroidNativeBridge: false,
+        canShareFiles: true,
+      })
+    ),
+    'web-share'
+  );
+
+  // 3. Android Chrome -> blob-anchor download
+  assert.equal(
+    selectDownloadStrategy(
+      detectDownloadEnvironment({
+        userAgent:
+          'Mozilla/5.0 (Linux; Android 14; SM-S928N) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
+        hasAndroidNativeBridge: false,
+        canShareFiles: true,
+      })
+    ),
+    'blob-anchor'
+  );
+
+  // 4. Android KakaoTalk in-app WebView without Web Share -> direct-link fallback
+  assert.equal(
+    selectDownloadStrategy(
+      detectDownloadEnvironment({
+        userAgent:
+          'Mozilla/5.0 (Linux; Android 14; SM-S928N; wv) AppleWebKit/537.36 Mobile Safari/537.36 KAKAOTALK 10.6.0',
+        hasAndroidNativeBridge: false,
+        canShareFiles: false,
+      })
+    ),
+    'direct-link'
+  );
+
+  // Base64 helper round-trips accurately
+  const sampleBytes = new TextEncoder().encode('%PDF-1.7 여수엑스포관리');
+  const encoded = uint8ArrayToBase64(sampleBytes);
+  assert.equal(Buffer.from(encoded, 'base64').toString('utf8'), '%PDF-1.7 여수엑스포관리');
+
+  // Every form & ISO 45001 PDF must exist in public/ and start with %PDF-
+  const allPdfs = [
+    ...FORM_TEMPLATES.map((f) => ({ id: f.id, url: f.fileUrl })),
+    ...ISO45001_DOCUMENTS.map((d) => ({ id: d.id, url: d.fileUrl })),
+  ];
+  assert.equal(allPdfs.length, 60);
+  for (const item of allPdfs) {
+    const diskPath = `public${item.url}`;
+    assert.equal(fs.existsSync(diskPath), true, `Missing PDF on disk: ${diskPath}`);
+    const head = fs.readFileSync(diskPath).subarray(0, 5).toString('ascii');
+    assert.equal(head, '%PDF-', `Invalid PDF header for ${item.id}: ${head}`);
+  }
+});
+
