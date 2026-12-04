@@ -159,7 +159,6 @@ export function SaveProjectModal({
                 type="text"
                 value={vendorName}
                 onChange={(e) => setVendorName(e.target.value)}
-                placeholder="예: 흥안실업(주), (주)동성엘레베이터, (주)사람과기술, (주)신성CNS"
                 className="w-full min-h-[44px] px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A] focus:border-[#1E3A8A]"
               />
             </div>
@@ -179,9 +178,7 @@ export function SaveProjectModal({
               >
                 {COMPANY_DEPARTMENTS.map((dept) => (
                   <option key={dept.id} value={dept.name}>
-                    {dept.managedServices
-                      ? `${dept.name} (${dept.managedServices})`
-                      : dept.name}
+                    {dept.name}
                   </option>
                 ))}
               </select>

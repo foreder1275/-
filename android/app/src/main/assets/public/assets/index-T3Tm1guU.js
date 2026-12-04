@@ -15759,6 +15759,81 @@ function EmergencyFaqView() {
 		]
 	});
 }
+// src/utils/backNavigation.ts
+var EXIT_CONFIRM_WINDOW_MS = 2e3;
+/**
+* Checks whether two navigation snapshots point to the same in-app screen.
+*/
+function isSameSnapshot(a, b) {
+	return a.tab === b.tab && a.selectedChecklistId === b.selectedChecklistId;
+}
+/**
+* Appends the current screen snapshot onto the back stack when moving to a
+* different screen, avoiding consecutive duplicates and capping stack depth.
+*/
+function pushNavHistory(stack, current, next, maxDepth = 30) {
+	if (isSameSnapshot(current, next)) return stack;
+	const last = stack[stack.length - 1];
+	const nextStack = last && isSameSnapshot(last, current) ? stack : [...stack, current];
+	if (nextStack.length > maxDepth) return nextStack.slice(nextStack.length - maxDepth);
+	return nextStack;
+}
+/**
+* Pops the most recent screen snapshot from the back stack.
+*/
+function popNavHistory(stack) {
+	if (stack.length === 0) return {
+		previous: null,
+		remaining: []
+	};
+	return {
+		previous: stack[stack.length - 1],
+		remaining: stack.slice(0, -1)
+	};
+}
+/**
+* Pure resolver determining what a hardware/browser Back press should do
+* according to modal priority -> history stack -> fallback home -> root exit.
+*/
+function resolveBackAction(params) {
+	if (params.hasRegisteredModal) return { type: "close-registered-modal" };
+	if (params.isSaveModalOpen) return { type: "close-save-modal" };
+	if (params.hasDetailModal) return { type: "close-detail-modal" };
+	const { previous, remaining } = popNavHistory(params.historyStack);
+	if (previous) return {
+		type: "navigate",
+		target: previous,
+		remainingStack: remaining
+	};
+	if (params.current.tab === "my_checklists" && params.current.selectedChecklistId) return { type: "go-checklist-list" };
+	if (params.current.tab !== "diagnosis") return { type: "go-home" };
+	return { type: "at-root" };
+}
+/**
+* Determines whether a second Back press at root occurred within the exit
+* confirmation window.
+*/
+function shouldConfirmAppExit(lastAttemptMs, nowMs, windowMs = EXIT_CONFIRM_WINDOW_MS) {
+	if (lastAttemptMs === null) return false;
+	return nowMs - lastAttemptMs >= 0 && nowMs - lastAttemptMs <= windowMs;
+}
+var modalBackHandlers = [];
+function registerBackModalHandler(handler) {
+	modalBackHandlers.push(handler);
+	return () => {
+		const idx = modalBackHandlers.lastIndexOf(handler);
+		if (idx >= 0) modalBackHandlers.splice(idx, 1);
+	};
+}
+function hasRegisteredBackModalHandler() {
+	return modalBackHandlers.length > 0;
+}
+function invokeTopBackModalHandler() {
+	const top = modalBackHandlers[modalBackHandlers.length - 1];
+	if (!top) return false;
+	top();
+	return true;
+}
 // src/components/PdfPreviewModal.tsx
 function PdfPageCanvas({ pdfDoc, pageNumber, totalPages, baseWidth, zoom }) {
 	const wrapperRef = (0, import_react.useRef)(null);
@@ -15902,7 +15977,11 @@ function PdfPreviewModal({ form, stageLabel, onClose }) {
 			if (e.key === "Escape") onClose();
 		};
 		window.addEventListener("keydown", handleKeyDown);
-		return () => window.removeEventListener("keydown", handleKeyDown);
+		const unregisterBack = registerBackModalHandler(onClose);
+		return () => {
+			window.removeEventListener("keydown", handleKeyDown);
+			unregisterBack();
+		};
 	}, [onClose]);
 	(0, import_react.useEffect)(() => {
 		const el = scrollContainerRef.current;
@@ -18219,7 +18298,7 @@ async function exportChecklistToPdf(checklist) {
 	const now = /* @__PURE__ */ new Date();
 	const report = buildChecklistReportData(checklist, now);
 	const fileName = buildChecklistPdfFileName(checklist.title, now);
-	const [{ jsPDF }, logoImg] = await Promise.all([__vitePreload(() => import("./jspdf.es.min-DyIcMoP8.js").then((n) => n.t), []), loadImage("/assets/aistudio/image_bcbec20c.png")]);
+	const [{ jsPDF }, logoImg] = await Promise.all([__vitePreload(() => import("./jspdf.es.min-CDrypCEq.js").then((n) => n.t), []), loadImage("/assets/aistudio/image_bcbec20c.png")]);
 	const pages = [];
 	let current = createPageCanvas();
 	pages.push(current);
@@ -19018,7 +19097,6 @@ function SaveProjectModal({ isOpen, initialTitle = "", contractType, hazards, ch
 								type: "text",
 								value: vendorName,
 								onChange: (e) => setVendorName(e.target.value),
-								placeholder: "예: 흥안실업(주), (주)동성엘레베이터, (주)사람과기술, (주)신성CNS",
 								className: "w-full min-h-[44px] px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A] focus:border-[#1E3A8A]"
 							})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 								htmlFor: "order-dept-input",
@@ -19031,7 +19109,7 @@ function SaveProjectModal({ isOpen, initialTitle = "", contractType, hazards, ch
 								className: "w-full min-h-[44px] px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A] focus:border-[#1E3A8A]",
 								children: COMPANY_DEPARTMENTS.map((dept) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", {
 									value: dept.name,
-									children: dept.managedServices ? `${dept.name} (${dept.managedServices})` : dept.name
+									children: dept.name
 								}, dept.id))
 							})] })]
 						}),
@@ -19275,6 +19353,118 @@ function App() {
 	const [activeDetail, setActiveDetail] = (0, import_react.useState)(null);
 	const [isSaveModalOpen, setIsSaveModalOpen] = (0, import_react.useState)(false);
 	const [toastMessage, setToastMessage] = (0, import_react.useState)(null);
+	const navHistoryRef = (0, import_react.useRef)([]);
+	const lastExitAttemptRef = (0, import_react.useRef)(null);
+	const navStateRef = (0, import_react.useRef)({
+		activeTab,
+		selectedChecklistId,
+		isSaveModalOpen,
+		hasDetailModal: activeDetail !== null
+	});
+	navStateRef.current = {
+		activeTab,
+		selectedChecklistId,
+		isSaveModalOpen,
+		hasDetailModal: activeDetail !== null
+	};
+	const navigateWithHistory = (0, import_react.useCallback)((nextTab, nextChecklistId) => {
+		const current = {
+			tab: navStateRef.current.activeTab,
+			selectedChecklistId: navStateRef.current.selectedChecklistId
+		};
+		const next = {
+			tab: nextTab,
+			selectedChecklistId: nextChecklistId
+		};
+		navHistoryRef.current = pushNavHistory(navHistoryRef.current, current, next);
+		lastExitAttemptRef.current = null;
+		setActiveTab(nextTab);
+		setSelectedChecklistId(nextChecklistId);
+		window.scrollTo({
+			top: 0,
+			behavior: "auto"
+		});
+	}, []);
+	const handleBackNavigation = (0, import_react.useCallback)(() => {
+		const state = navStateRef.current;
+		const action = resolveBackAction({
+			hasRegisteredModal: hasRegisteredBackModalHandler(),
+			isSaveModalOpen: state.isSaveModalOpen,
+			hasDetailModal: state.hasDetailModal,
+			current: {
+				tab: state.activeTab,
+				selectedChecklistId: state.selectedChecklistId
+			},
+			historyStack: navHistoryRef.current
+		});
+		switch (action.type) {
+			case "close-registered-modal":
+				invokeTopBackModalHandler();
+				lastExitAttemptRef.current = null;
+				return "handled";
+			case "close-save-modal":
+				setIsSaveModalOpen(false);
+				lastExitAttemptRef.current = null;
+				return "handled";
+			case "close-detail-modal":
+				setActiveDetail(null);
+				lastExitAttemptRef.current = null;
+				return "handled";
+			case "navigate":
+				navHistoryRef.current = action.remainingStack;
+				setActiveTab(action.target.tab);
+				setSelectedChecklistId(action.target.selectedChecklistId);
+				lastExitAttemptRef.current = null;
+				window.scrollTo({
+					top: 0,
+					behavior: "auto"
+				});
+				return "handled";
+			case "go-checklist-list":
+				setSelectedChecklistId(null);
+				lastExitAttemptRef.current = null;
+				window.scrollTo({
+					top: 0,
+					behavior: "auto"
+				});
+				return "handled";
+			case "go-home":
+				setActiveTab("diagnosis");
+				setSelectedChecklistId(null);
+				lastExitAttemptRef.current = null;
+				window.scrollTo({
+					top: 0,
+					behavior: "auto"
+				});
+				return "handled";
+			case "at-root": {
+				const now = Date.now();
+				if (shouldConfirmAppExit(lastExitAttemptRef.current, now)) {
+					lastExitAttemptRef.current = null;
+					return "exit";
+				}
+				lastExitAttemptRef.current = now;
+				setToastMessage("뒤로가기 버튼을 한 번 더 누르면 앱이 종료됩니다.");
+				return "handled";
+			}
+		}
+	}, []);
+	(0, import_react.useEffect)(() => {
+		window.__yemcHandleBack = handleBackNavigation;
+		if (!window.history.state?.yemcGuard) {
+			window.history.replaceState({ yemcRoot: true }, "");
+			window.history.pushState({ yemcGuard: true }, "");
+		}
+		const handlePopState = () => {
+			if (handleBackNavigation() === "handled") window.history.pushState({ yemcGuard: true }, "");
+			else window.history.back();
+		};
+		window.addEventListener("popstate", handlePopState);
+		return () => {
+			window.removeEventListener("popstate", handlePopState);
+			if (window.__yemcHandleBack === handleBackNavigation) delete window.__yemcHandleBack;
+		};
+	}, [handleBackNavigation]);
 	(0, import_react.useEffect)(() => {
 		saveDraftDiagnosis({
 			contractType,
@@ -19324,12 +19514,7 @@ function App() {
 		setSavedChecklists((prev) => [newOrder, ...prev]);
 		setWorkTitle("");
 		setIsSaveModalOpen(false);
-		setSelectedChecklistId(newOrder.id);
-		setActiveTab("my_checklists");
-		window.scrollTo({
-			top: 0,
-			behavior: "auto"
-		});
+		navigateWithHistory("my_checklists", newOrder.id);
 		setToastMessage(`"${newOrder.title}" 체크리스트가 저장되었습니다.`);
 	};
 	const handleToggleSavedDocCheck = (checklistId, docId) => {
@@ -19359,16 +19544,15 @@ function App() {
 	};
 	const handleDeleteChecklist = (checklistId) => {
 		setSavedChecklists((prev) => prev.filter((item) => item.id !== checklistId));
+		navHistoryRef.current = navHistoryRef.current.filter((entry) => entry.selectedChecklistId !== checklistId);
 		setSelectedChecklistId(null);
 		setToastMessage("발주 체크리스트를 삭제했습니다.");
 	};
 	const handleSelectTab = (tab) => {
-		setActiveTab(tab);
-		if (tab !== "my_checklists") setSelectedChecklistId(null);
-		window.scrollTo({
-			top: 0,
-			behavior: "auto"
-		});
+		navigateWithHistory(tab, null);
+	};
+	const handleSelectChecklist = (checklistId) => {
+		navigateWithHistory("my_checklists", checklistId);
 	};
 	const modalIsChecked = (0, import_react.useMemo)(() => {
 		if (!activeDetail || !activeDetail.context) return void 0;
@@ -19426,7 +19610,7 @@ function App() {
 					activeTab === "my_checklists" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(MyChecklistsView, {
 						checklists: savedChecklists,
 						selectedId: selectedChecklistId,
-						onSelectChecklist: setSelectedChecklistId,
+						onSelectChecklist: handleSelectChecklist,
 						onToggleDocCheck: handleToggleSavedDocCheck,
 						onResetChecks: handleResetSavedChecks,
 						onUpdateMemo: handleUpdateSavedMemo,

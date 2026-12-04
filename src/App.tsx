@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AllDocumentsView } from './components/AllDocumentsView';
 import { BottomNav } from './components/BottomNav';
 import { DiagnosisView } from './components/DiagnosisView';
@@ -20,6 +20,14 @@ import type {
   SafetyDocument,
   TabId,
 } from './types/safety';
+import {
+  hasRegisteredBackModalHandler,
+  invokeTopBackModalHandler,
+  pushNavHistory,
+  resolveBackAction,
+  shouldConfirmAppExit,
+  type NavSnapshot,
+} from './utils/backNavigation';
 import {
   calculateChecklistProgress,
   createOrderChecklist,
@@ -69,6 +77,134 @@ export default function App() {
   );
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // In-app navigation history stack for mobile hardware/gesture & browser Back button
+  const navHistoryRef = useRef<NavSnapshot[]>([]);
+  const lastExitAttemptRef = useRef<number | null>(null);
+  const navStateRef = useRef({
+    activeTab,
+    selectedChecklistId,
+    isSaveModalOpen,
+    hasDetailModal: activeDetail !== null,
+  });
+
+  navStateRef.current = {
+    activeTab,
+    selectedChecklistId,
+    isSaveModalOpen,
+    hasDetailModal: activeDetail !== null,
+  };
+
+  const navigateWithHistory = useCallback(
+    (nextTab: TabId, nextChecklistId: string | null) => {
+      const current: NavSnapshot = {
+        tab: navStateRef.current.activeTab,
+        selectedChecklistId: navStateRef.current.selectedChecklistId,
+      };
+      const next: NavSnapshot = {
+        tab: nextTab,
+        selectedChecklistId: nextChecklistId,
+      };
+      navHistoryRef.current = pushNavHistory(
+        navHistoryRef.current,
+        current,
+        next
+      );
+      lastExitAttemptRef.current = null;
+      setActiveTab(nextTab);
+      setSelectedChecklistId(nextChecklistId);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    []
+  );
+
+  const handleBackNavigation = useCallback((): 'handled' | 'exit' => {
+    const state = navStateRef.current;
+    const action = resolveBackAction({
+      hasRegisteredModal: hasRegisteredBackModalHandler(),
+      isSaveModalOpen: state.isSaveModalOpen,
+      hasDetailModal: state.hasDetailModal,
+      current: {
+        tab: state.activeTab,
+        selectedChecklistId: state.selectedChecklistId,
+      },
+      historyStack: navHistoryRef.current,
+    });
+
+    switch (action.type) {
+      case 'close-registered-modal':
+        invokeTopBackModalHandler();
+        lastExitAttemptRef.current = null;
+        return 'handled';
+      case 'close-save-modal':
+        setIsSaveModalOpen(false);
+        lastExitAttemptRef.current = null;
+        return 'handled';
+      case 'close-detail-modal':
+        setActiveDetail(null);
+        lastExitAttemptRef.current = null;
+        return 'handled';
+      case 'navigate':
+        navHistoryRef.current = action.remainingStack;
+        setActiveTab(action.target.tab);
+        setSelectedChecklistId(action.target.selectedChecklistId);
+        lastExitAttemptRef.current = null;
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        return 'handled';
+      case 'go-checklist-list':
+        setSelectedChecklistId(null);
+        lastExitAttemptRef.current = null;
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        return 'handled';
+      case 'go-home':
+        setActiveTab('diagnosis');
+        setSelectedChecklistId(null);
+        lastExitAttemptRef.current = null;
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        return 'handled';
+      case 'at-root': {
+        const now = Date.now();
+        if (shouldConfirmAppExit(lastExitAttemptRef.current, now)) {
+          lastExitAttemptRef.current = null;
+          return 'exit';
+        }
+        lastExitAttemptRef.current = now;
+        setToastMessage('뒤로가기 버튼을 한 번 더 누르면 앱이 종료됩니다.');
+        return 'handled';
+      }
+    }
+  }, []);
+
+  // Wire both Android APK native hardware back (window.__yemcHandleBack)
+  // and mobile web/PWA browser back button (single-sentinel history guard)
+  useEffect(() => {
+    window.__yemcHandleBack = handleBackNavigation;
+
+    const currentHistoryState = window.history.state as
+      | { yemcGuard?: boolean; yemcRoot?: boolean }
+      | null;
+    if (!currentHistoryState?.yemcGuard) {
+      window.history.replaceState({ yemcRoot: true }, '');
+      window.history.pushState({ yemcGuard: true }, '');
+    }
+
+    const handlePopState = () => {
+      const outcome = handleBackNavigation();
+      if (outcome === 'handled') {
+        window.history.pushState({ yemcGuard: true }, '');
+      } else {
+        window.history.back();
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      if (window.__yemcHandleBack === handleBackNavigation) {
+        delete window.__yemcHandleBack;
+      }
+    };
+  }, [handleBackNavigation]);
 
   // Sync draft diagnosis to LocalStorage
   useEffect(() => {
@@ -139,9 +275,7 @@ export default function App() {
     setSavedChecklists((prev) => [newOrder, ...prev]);
     setWorkTitle('');
     setIsSaveModalOpen(false);
-    setSelectedChecklistId(newOrder.id);
-    setActiveTab('my_checklists');
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    navigateWithHistory('my_checklists', newOrder.id);
     setToastMessage(`"${newOrder.title}" 체크리스트가 저장되었습니다.`);
   };
 
@@ -184,16 +318,19 @@ export default function App() {
 
   const handleDeleteChecklist = (checklistId: string) => {
     setSavedChecklists((prev) => prev.filter((item) => item.id !== checklistId));
+    navHistoryRef.current = navHistoryRef.current.filter(
+      (entry) => entry.selectedChecklistId !== checklistId
+    );
     setSelectedChecklistId(null);
     setToastMessage('발주 체크리스트를 삭제했습니다.');
   };
 
   const handleSelectTab = (tab: TabId) => {
-    setActiveTab(tab);
-    if (tab !== 'my_checklists') {
-      setSelectedChecklistId(null);
-    }
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    navigateWithHistory(tab, null);
+  };
+
+  const handleSelectChecklist = (checklistId: string | null) => {
+    navigateWithHistory('my_checklists', checklistId);
   };
 
   // Resolve current checked status & toggle handler for DocumentDetailModal
@@ -268,7 +405,7 @@ export default function App() {
           <MyChecklistsView
             checklists={savedChecklists}
             selectedId={selectedChecklistId}
-            onSelectChecklist={setSelectedChecklistId}
+            onSelectChecklist={handleSelectChecklist}
             onToggleDocCheck={handleToggleSavedDocCheck}
             onResetChecks={handleResetSavedChecks}
             onUpdateMemo={handleUpdateSavedMemo}

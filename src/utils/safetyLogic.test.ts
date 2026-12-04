@@ -37,6 +37,13 @@ import {
   uint8ArrayToBase64,
 } from './fileDownload';
 import {
+  popNavHistory,
+  pushNavHistory,
+  resolveBackAction,
+  shouldConfirmAppExit,
+  type NavSnapshot,
+} from './backNavigation';
+import {
   calculateChecklistProgress,
   createOrderChecklist,
   filterRequiredDocuments,
@@ -764,4 +771,112 @@ test('fileDownload selects mobile-safe download strategies, encodes base64 clean
     assert.equal(head, '%PDF-', `Invalid PDF header for ${item.id}: ${head}`);
   }
 });
+
+test('backNavigation tracks screen history, prioritizes open modals, and requires double-back at root', () => {
+  let stack: NavSnapshot[] = [];
+  stack = pushNavHistory(
+    stack,
+    { tab: 'diagnosis', selectedChecklistId: null },
+    { tab: 'forms', selectedChecklistId: null }
+  );
+  // Pushing identical screen is a no-op
+  stack = pushNavHistory(
+    stack,
+    { tab: 'forms', selectedChecklistId: null },
+    { tab: 'forms', selectedChecklistId: null }
+  );
+  stack = pushNavHistory(
+    stack,
+    { tab: 'forms', selectedChecklistId: null },
+    { tab: 'my_checklists', selectedChecklistId: 'order-1' }
+  );
+  assert.equal(stack.length, 2);
+
+  // Priority 1: registered modal (e.g. PdfPreviewModal) closes before anything else
+  assert.deepEqual(
+    resolveBackAction({
+      hasRegisteredModal: true,
+      isSaveModalOpen: true,
+      hasDetailModal: true,
+      current: { tab: 'my_checklists', selectedChecklistId: 'order-1' },
+      historyStack: stack,
+    }),
+    { type: 'close-registered-modal' }
+  );
+
+  // Priority 2: save modal closes next
+  assert.deepEqual(
+    resolveBackAction({
+      hasRegisteredModal: false,
+      isSaveModalOpen: true,
+      hasDetailModal: true,
+      current: { tab: 'my_checklists', selectedChecklistId: 'order-1' },
+      historyStack: stack,
+    }),
+    { type: 'close-save-modal' }
+  );
+
+  // Priority 3: document detail modal closes next
+  assert.deepEqual(
+    resolveBackAction({
+      hasRegisteredModal: false,
+      isSaveModalOpen: false,
+      hasDetailModal: true,
+      current: { tab: 'my_checklists', selectedChecklistId: 'order-1' },
+      historyStack: stack,
+    }),
+    { type: 'close-detail-modal' }
+  );
+
+  // Priority 4: step back through navigation history stack
+  const step1 = resolveBackAction({
+    hasRegisteredModal: false,
+    isSaveModalOpen: false,
+    hasDetailModal: false,
+    current: { tab: 'my_checklists', selectedChecklistId: 'order-1' },
+    historyStack: stack,
+  });
+  assert.equal(step1.type, 'navigate');
+  if (step1.type === 'navigate') {
+    assert.deepEqual(step1.target, { tab: 'forms', selectedChecklistId: null });
+    assert.equal(step1.remainingStack.length, 1);
+
+    const step2 = resolveBackAction({
+      hasRegisteredModal: false,
+      isSaveModalOpen: false,
+      hasDetailModal: false,
+      current: step1.target,
+      historyStack: step1.remainingStack,
+    });
+    assert.equal(step2.type, 'navigate');
+    if (step2.type === 'navigate') {
+      assert.deepEqual(step2.target, {
+        tab: 'diagnosis',
+        selectedChecklistId: null,
+      });
+      assert.equal(step2.remainingStack.length, 0);
+    }
+  }
+
+  // Empty stack at root returns at-root
+  assert.deepEqual(
+    resolveBackAction({
+      hasRegisteredModal: false,
+      isSaveModalOpen: false,
+      hasDetailModal: false,
+      current: { tab: 'diagnosis', selectedChecklistId: null },
+      historyStack: [],
+    }),
+    { type: 'at-root' }
+  );
+
+  // Pop empty stack safely returns null
+  assert.deepEqual(popNavHistory([]), { previous: null, remaining: [] });
+
+  // Double-back exit confirmation window (2s)
+  assert.equal(shouldConfirmAppExit(null, 10000), false);
+  assert.equal(shouldConfirmAppExit(10000, 11500), true);
+  assert.equal(shouldConfirmAppExit(10000, 12500), false);
+});
+
 

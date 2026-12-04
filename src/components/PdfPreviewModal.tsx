@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import type { FormTemplate } from '../types/safety';
+import { registerBackModalHandler } from '../utils/backNavigation';
 import { downloadFileFromUrl } from '../utils/fileDownload';
 
 type PdfPreviewDocument = Pick<
@@ -212,13 +213,17 @@ export function PdfPreviewModal({
     }
   };
 
-  // Close on Escape
+  // Close on Escape and mobile hardware/browser Back button
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    const unregisterBack = registerBackModalHandler(onClose);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      unregisterBack();
+    };
   }, [onClose]);
 
   // Measure available container width for crisp responsive page fitting
