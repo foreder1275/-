@@ -55,7 +55,33 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps --no-audit --no-fund
+        run: |
+          set -o pipefail
+          node -v
+          npm -v
+          rm -rf node_modules package-lock.json
+          npm config set fetch-retries 5
+          npm config set fetch-retry-mintimeout 20000
+          npm config set fetch-retry-maxtimeout 120000
+          if ! npm install --legacy-peer-deps --no-audit --no-fund 2>&1 | tee npm-install.log; then
+            echo "First npm install failed, retrying after clearing npm cache..."
+            npm cache clean --force || true
+            rm -rf node_modules package-lock.json
+            if ! npm install --legacy-peer-deps --no-audit --no-fund --force 2>&1 | tee -a npm-install.log; then
+              SUMMARY="$(grep -iE "npm error|npm ERR!|ERESOLVE|ETARGET|EINTEGRITY|ENOTFOUND|ECONNRESET|Error:" npm-install.log | tail -n 40 || tail -n 40 npm-install.log)"
+              echo "================ NPM INSTALL ERROR SUMMARY ================"
+              echo "$SUMMARY"
+              echo "==========================================================="
+              {
+                echo "### npm install Failure Summary"
+                echo '```'
+                echo "$SUMMARY"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          fi
+          rm -f npm-install.log
 
       - name: Build web bundle and generate fresh Android project
         run: |
