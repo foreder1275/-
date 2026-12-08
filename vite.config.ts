@@ -14,6 +14,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
+          'yemc-logo-vector.svg',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
@@ -21,8 +22,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: '여수엑스포관리(주) 안전보건 서류 진단 매뉴얼',
-          short_name: '안전보건 매뉴얼',
+          name: 'YEMC 안전보건 진단 매뉴얼',
+          short_name: 'YEMC 안전보건 진단 매뉴얼',
           description:
             '여수엑스포관리(주) 임직원을 위한 용역·도급·공사 발주 맞춤형 산업안전보건법·중대재해처벌법 서류 진단, 표준 양식 및 사규·ISO45001 매뉴얼 앱',
           lang: 'ko',

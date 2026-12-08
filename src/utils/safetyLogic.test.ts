@@ -674,6 +674,21 @@ test('PWA helpers detect mobile, tablet, and desktop accurately and required PWA
   assert.equal(isStandaloneDisplayMode(false, false), false);
 
   assert.equal(fs.existsSync('public/icon.svg'), true);
+  assert.equal(fs.existsSync('public/yemc-logo-vector.svg'), true);
+  const vectorSvg = fs.readFileSync('public/yemc-logo-vector.svg', 'utf8');
+  assert.equal(vectorSvg.includes('<path id="Orange_Wave"'), true);
+  assert.equal(vectorSvg.includes('<path id="Green_Wave"'), true);
+  assert.equal(vectorSvg.includes('<path id="Blue_Wave"'), true);
+  assert.equal(vectorSvg.includes('<image'), false);
+
+  const capConfig = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
+  assert.equal(capConfig.appName, 'YEMC 안전보건 진단 매뉴얼');
+  const indexHtml = fs.readFileSync('index.html', 'utf8');
+  assert.equal(
+    indexHtml.includes('name="apple-mobile-web-app-title" content="YEMC 안전보건 진단 매뉴얼"'),
+    true
+  );
+
   const expectedPngs: [string, number, number][] = [
     ['public/pwa-192x192.png', 192, 192],
     ['public/pwa-512x512.png', 512, 512],

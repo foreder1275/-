@@ -1,6 +1,6 @@
 {
 	"appId": "kr.co.yemc.safetymanual",
-	"appName": "안전보건 매뉴얼",
+	"appName": "YEMC 안전보건 진단 매뉴얼",
 	"webDir": "dist",
 	"server": {
 		"androidScheme": "https"
