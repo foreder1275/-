@@ -682,10 +682,10 @@ test('PWA helpers detect mobile, tablet, and desktop accurately and required PWA
   assert.equal(vectorSvg.includes('<image'), false);
 
   const capConfig = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
-  assert.equal(capConfig.appName, 'YEMC 안전보건 진단 매뉴얼');
+  assert.equal(capConfig.appName, 'YEMC Safety');
   const indexHtml = fs.readFileSync('index.html', 'utf8');
   assert.equal(
-    indexHtml.includes('name="apple-mobile-web-app-title" content="YEMC 안전보건 진단 매뉴얼"'),
+    indexHtml.includes('name="apple-mobile-web-app-title" content="YEMC Safety"'),
     true
   );
 

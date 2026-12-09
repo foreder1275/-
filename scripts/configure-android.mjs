@@ -72,8 +72,8 @@ const stringsXmlPath = path.join(valuesDir, 'strings.xml');
 if (fs.existsSync(stringsXmlPath)) {
   let stringsXml = fs.readFileSync(stringsXmlPath, 'utf8');
   stringsXml = stringsXml
-    .replace(/<string name="app_name">[^<]*<\/string>/, '<string name="app_name">YEMC 안전보건 진단 매뉴얼</string>')
-    .replace(/<string name="title_activity_main">[^<]*<\/string>/, '<string name="title_activity_main">YEMC 안전보건 진단 매뉴얼</string>');
+    .replace(/<string name="app_name">[^<]*<\/string>/, '<string name="app_name">YEMC Safety</string>')
+    .replace(/<string name="title_activity_main">[^<]*<\/string>/, '<string name="title_activity_main">YEMC Safety</string>');
   fs.writeFileSync(stringsXmlPath, stringsXml, 'utf8');
 }
 

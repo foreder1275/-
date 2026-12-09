@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">YEMC 안전보건 진단 매뉴얼</string>
-    <string name="title_activity_main">YEMC 안전보건 진단 매뉴얼</string>
+    <string name="app_name">YEMC Safety</string>
+    <string name="title_activity_main">YEMC Safety</string>
     <string name="package_name">kr.co.yemc.safetymanual</string>
     <string name="custom_url_scheme">kr.co.yemc.safetymanual</string>
 </resources>
