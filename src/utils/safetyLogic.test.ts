@@ -77,6 +77,7 @@ test('filterRequiredDocuments for simple service with no hazards excludes constr
 
   assert.equal(ids.has('doc-qualified-contractor'), true);
   assert.equal(ids.has('doc-safety-plan'), true);
+  assert.equal(ids.has('doc-service-safety-cost'), true);
   assert.equal(ids.has('doc-risk-assessment'), true);
   assert.equal(ids.has('doc-tbm-log'), true);
   assert.equal(ids.has('doc-ppe-check'), true);
@@ -126,6 +127,7 @@ test('filterRequiredDocuments for construction with height and hotwork adds PTW,
   const ids = new Set(matched.map((m) => m.document.id));
 
   assert.equal(ids.has('doc-safety-budget'), true);
+  assert.equal(ids.has('doc-service-safety-cost'), false);
   assert.equal(ids.has('doc-ptw'), true);
   assert.equal(ids.has('doc-work-plan'), true);
   assert.equal(ids.has('doc-hotwork-plan'), true);
@@ -142,6 +144,8 @@ test('filterRequiredDocuments for diving returns diving plan, diving log, PTW, a
   const divingDocs = new Set(
     filterRequiredDocuments('maintenance', ['diving']).map((m) => m.document.id)
   );
+  assert.equal(divingDocs.has('doc-service-safety-cost'), true);
+  assert.equal(divingDocs.has('doc-safety-budget'), false);
   assert.equal(divingDocs.has('doc-diving-plan'), true);
   assert.equal(divingDocs.has('doc-diving-log'), true);
   assert.equal(divingDocs.has('doc-ptw'), true);

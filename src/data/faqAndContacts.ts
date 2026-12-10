@@ -73,6 +73,14 @@ export const FAQ_ITEMS: FaqItem[] = [
       '여수엑스포관리(주)는 감사팀, 경영기획부, 사업운영부, 시설안전부로 운영됩니다. 사업운영부는 시설관리 용역(흥안실업(주))과 승강기 종합유지보수 용역((주)동성엘레베이터)을, 시설안전부는 환경관리 용역((주)사람과기술)과 안전순찰 용역((주)신성CNS)을 각각 관리합니다. 각 소관 부서는 계약 전 수급업체 안전보건 관리 평가표(적격업체 선정)·안전보건관리계획서 확보부터 착공 전 위험성평가 검토, 작업 중 TBM·보호구·순회점검 기록 관리까지 일관되게 챙기고, 반기별 재평가 결과를 보관해 감사팀 점검에 대비해야 합니다.',
     relatedLaw: '중대재해처벌법 시행령 제4조 제9호, 산업안전보건법 제64조',
   },
+  {
+    id: 'faq-10',
+    category: '안전보건관리비',
+    question: '건설공사가 아닌 일반 용역·도급 계약도 산업안전보건관리비를 계상해야 하나요?',
+    answer:
+      '법령이 이원화되어 있습니다. ① 「산업안전보건법 제72조」의 법정 요율 산업안전보건관리비는 총 공사금액 2천만 원 이상의 건설공사(전기·정보통신·소방시설·문화재수리 공사 포함)에만 의무 적용되므로, 청소·경비·시설관리·안전순찰 등 순수 일반 용역에는 산안법 제72조가 직접 적용되지 않습니다. ② 다만 「중대재해처벌법 시행령 제4조 제9호 나목」에 따라 일반 용역·도급 계약에서도 발주기관은 수급인 종사자의 안전·보건 확보에 필요한 관리비용(보호구·안전시설·교육·특수검진 등) 기준을 마련해 예정가격(원가계산 경비 등)과 계약금액에 적정 반영할 독자적 의무가 있습니다. (※ 유지보수 도급이라도 실질이 전기·소방·통신·건설공사이고 2천만 원 이상이면 산안법 제72조 대상입니다.)',
+    relatedLaw: '중대재해처벌법 시행령 제4조 제9호 나목, 산업안전보건법 제72조',
+  },
 ];
 
 export const EMERGENCY_CONTACTS: EmergencyContact[] = [
@@ -261,6 +269,7 @@ export const INITIAL_SEED_CHECKLISTS: OrderChecklist[] = [
     checkedDocIds: [
       'doc-qualified-contractor',
       'doc-safety-plan',
+      'doc-service-safety-cost',
       'doc-safety-pledge',
       'doc-risk-assessment',
       'doc-tbm-log',
@@ -281,6 +290,7 @@ export const INITIAL_SEED_CHECKLISTS: OrderChecklist[] = [
     checkedDocIds: [
       'doc-qualified-contractor',
       'doc-safety-plan',
+      'doc-service-safety-cost',
       'doc-safety-pledge',
       'doc-risk-assessment',
       'doc-tbm-log',
