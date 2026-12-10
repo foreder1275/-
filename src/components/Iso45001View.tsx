@@ -32,6 +32,20 @@ const LEVEL_THEME: Record<
     filterActive: string;
   }
 > = {
+  law: {
+    card: 'bg-indigo-50/90 border-indigo-200',
+    dot: 'bg-indigo-700',
+    labelText: 'text-indigo-950',
+    metaText: 'text-indigo-800/80',
+    iconText: 'text-indigo-700',
+    listBox: 'bg-white/85 border-indigo-200/70',
+    divider: 'border-indigo-200/60',
+    previewBtn:
+      'text-slate-700 bg-white border border-indigo-200/90 hover:bg-indigo-100/60',
+    filterIdle:
+      'bg-indigo-50 text-indigo-900 border border-indigo-200 hover:bg-indigo-100',
+    filterActive: 'bg-indigo-700 text-white border border-indigo-700',
+  },
   regulation: {
     card: 'bg-rose-50/90 border-rose-200',
     dot: 'bg-rose-700',
@@ -159,10 +173,10 @@ export function Iso45001View() {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-          사규·안전보건경영시스템 (ISO 45001)
+          법령·사규·안전보건경영시스템
         </h1>
         <p className="text-sm text-slate-600 mt-1">
-          여수엑스포관리(주) 안전보건 사규 및 KS Q ISO 45001:2018 인증 기준 매뉴얼(M)·절차서(P)·지침서(G)를
+          안전·보건 관계 법령(법률·시행령·시행규칙·고시·조례), 여수엑스포관리(주) 안전보건 사규 및 KS Q ISO 45001:2018 매뉴얼(M)·절차서(P)·지침서(G)를
           미리보기하거나 기기에 내려받을 수 있습니다.
         </p>
       </div>
@@ -171,7 +185,7 @@ export function Iso45001View() {
       <section className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
         <div className="relative">
           <label htmlFor="iso45001-search-input" className="sr-only">
-            문서번호 또는 문서명 검색
+            법령명, 문서번호 또는 문서명 검색
           </label>
           <Search
             className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -182,7 +196,7 @@ export function Iso45001View() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="문서번호·문서명 검색 (예: 사규, 규정 제69호, M-01, P-02, G-16, 위험성평가, 밀폐공간, 도급인)"
+            placeholder="법령명·문서번호·문서명 검색 (예: 중대재해처벌법, 산안법, 위험물, 조례, 사규, M-01, P-02, G-16)"
             className="w-full min-h-[46px] pl-10 pr-10 py-2.5 text-sm rounded-xl border border-slate-300 bg-[#F8FAFC] focus:bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A] focus:border-[#1E3A8A]"
           />
           {query && (
@@ -244,7 +258,7 @@ export function Iso45001View() {
       {/* Result Count */}
       <div className="flex items-center justify-between text-xs text-slate-500 px-1">
         <span className="tabular-nums">
-          등록된 사규·ISO 45001 문서{' '}
+          등록된 법령·사규·안전보건경영시스템 문서{' '}
           <strong className="text-slate-900">{filteredDocs.length}</strong>건
         </span>
         {hasFilters && (
@@ -268,7 +282,7 @@ export function Iso45001View() {
             해당 조건에 등록된 문서가 없습니다.
           </p>
           <p className="text-xs text-slate-500">
-            다른 문서 구분(사규·매뉴얼·절차서·지침서)이나 검색어로 다시 확인해 보세요.
+            다른 문서 구분(법령·사규·매뉴얼·절차서·지침서)이나 검색어로 다시 확인해 보세요.
           </p>
           {hasFilters && (
             <button
@@ -305,15 +319,19 @@ export function Iso45001View() {
                         aria-hidden="true"
                       />
                       <span>
-                        {doc.level === 'regulation'
-                          ? '사규 · 안전보건 규정'
-                          : `${meta.levelNumber} · ${meta.shortLabel}`}
+                        {doc.level === 'law'
+                          ? `법령 · ${doc.revision}`
+                          : doc.level === 'regulation'
+                            ? '사규 · 안전보건 규정'
+                            : `${meta.levelNumber} · ${meta.shortLabel}`}
                       </span>
                     </span>
                     <span
                       className={`font-mono font-semibold tabular-nums whitespace-nowrap shrink-0 ${theme.metaText}`}
                     >
-                      {doc.revision} · {doc.pageCount}p
+                      {doc.level === 'law'
+                        ? `${doc.docCode} · ${doc.pageCount}p`
+                        : `${doc.revision} · ${doc.pageCount}p`}
                     </span>
                   </div>
 
@@ -325,13 +343,17 @@ export function Iso45001View() {
                         aria-hidden="true"
                       />
                       <span>
-                        {doc.level === 'regulation'
-                          ? `${doc.docCode} · ${doc.title}`
-                          : `${doc.docCode}. ${doc.title}`}
+                        {doc.level === 'law'
+                          ? doc.title
+                          : doc.level === 'regulation'
+                            ? `${doc.docCode} · ${doc.title}`
+                            : `${doc.docCode}. ${doc.title}`}
                       </span>
                     </h2>
                     <p className="text-[11px] font-medium text-slate-500 mt-1 tabular-nums">
-                      개정일자 {doc.revisedDate}
+                      {doc.level === 'law'
+                        ? `시행일자 ${doc.revisedDate}`
+                        : `개정일자 ${doc.revisedDate}`}
                     </p>
                     <p className="text-xs sm:text-[13px] text-slate-700 mt-2 leading-relaxed">
                       {doc.description}
@@ -431,7 +453,7 @@ export function Iso45001View() {
 
       {/* Guidance Note */}
       <p className="text-xs text-slate-500 px-1">
-        안내: 본 메뉴에는 여수엑스포관리(주) 안전보건 사규(규정 제30·31·69호) 및 안전보건경영시스템(KS Q ISO 45001:2018) 매뉴얼(M-01), 절차서(P-01~P-15), 지침서(G-01~G-26) 최신 관리본 전체 {ISO45001_DOCUMENTS.length}종이 게시되어 있습니다.
+        안내: 본 메뉴에는 안전·보건 관계 법령 11종(중대재해처벌법·산업안전보건법·위험물안전관리법 및 시행령·시행규칙·고시·조례), 여수엑스포관리(주) 안전보건 사규(규정 제30·31·69호) 및 안전보건경영시스템(KS Q ISO 45001:2018) 매뉴얼(M-01), 절차서(P-01~P-15), 지침서(G-01~G-26) 전체 {ISO45001_DOCUMENTS.length}종이 게시되어 있습니다.
       </p>
 
       {/* In-App Canvas PDF Preview Modal */}
@@ -439,18 +461,22 @@ export function Iso45001View() {
         <PdfPreviewModal
           form={{
             title:
-              previewDoc.level === 'regulation'
-                ? `${previewDoc.docCode} · ${previewDoc.title}`
-                : `${previewDoc.docCode}. ${previewDoc.title}`,
+              previewDoc.level === 'law'
+                ? previewDoc.title
+                : previewDoc.level === 'regulation'
+                  ? `${previewDoc.docCode} · ${previewDoc.title}`
+                  : `${previewDoc.docCode}. ${previewDoc.title}`,
             fileType: previewDoc.fileType,
             pageCount: previewDoc.pageCount,
             fileUrl: previewDoc.fileUrl,
             downloadFileName: previewDoc.downloadFileName,
           }}
           stageLabel={
-            previewDoc.level === 'regulation'
-              ? `사규 · ${previewDoc.revision}`
-              : `${levelMetaMap[previewDoc.level].levelNumber} ${levelMetaMap[previewDoc.level].shortLabel} · ${previewDoc.revision}`
+            previewDoc.level === 'law'
+              ? `법령 · ${previewDoc.docCode}`
+              : previewDoc.level === 'regulation'
+                ? `사규 · ${previewDoc.revision}`
+                : `${levelMetaMap[previewDoc.level].levelNumber} ${levelMetaMap[previewDoc.level].shortLabel} · ${previewDoc.revision}`
           }
           onClose={() => setPreviewDoc(null)}
         />

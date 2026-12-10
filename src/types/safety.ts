@@ -22,7 +22,7 @@ export type TabId =
   | 'forms'
   | 'iso45001';
 
-export type Iso45001Level = 'regulation' | 'manual' | 'procedure' | 'guide';
+export type Iso45001Level = 'law' | 'regulation' | 'manual' | 'procedure' | 'guide';
 
 export interface Iso45001Document {
   id: string;

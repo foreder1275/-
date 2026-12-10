@@ -78,6 +78,9 @@ test('filterRequiredDocuments for simple service with no hazards excludes constr
   assert.equal(ids.has('doc-qualified-contractor'), true);
   assert.equal(ids.has('doc-safety-plan'), true);
   assert.equal(ids.has('doc-service-safety-cost'), true);
+  const serviceCostDoc = matched.find((m) => m.document.id === 'doc-service-safety-cost');
+  assert.equal(serviceCostDoc?.level, 'conditional');
+  assert.equal(serviceCostDoc?.matchedReason, '용역 조건부');
   assert.equal(ids.has('doc-risk-assessment'), true);
   assert.equal(ids.has('doc-tbm-log'), true);
   assert.equal(ids.has('doc-ppe-check'), true);
@@ -141,10 +144,14 @@ test('filterRequiredDocuments for construction with height and hotwork adds PTW,
 });
 
 test('filterRequiredDocuments for diving returns diving plan, diving log, PTW, and special edu', () => {
-  const divingDocs = new Set(
-    filterRequiredDocuments('maintenance', ['diving']).map((m) => m.document.id)
+  const maintenanceMatched = filterRequiredDocuments('maintenance', ['diving']);
+  const divingDocs = new Set(maintenanceMatched.map((m) => m.document.id));
+  const maintenanceCostDoc = maintenanceMatched.find(
+    (m) => m.document.id === 'doc-service-safety-cost'
   );
   assert.equal(divingDocs.has('doc-service-safety-cost'), true);
+  assert.equal(maintenanceCostDoc?.level, 'conditional');
+  assert.equal(maintenanceCostDoc?.matchedReason, '도급 조건부');
   assert.equal(divingDocs.has('doc-safety-budget'), false);
   assert.equal(divingDocs.has('doc-diving-plan'), true);
   assert.equal(divingDocs.has('doc-diving-log'), true);
@@ -541,9 +548,13 @@ test('checklistExport builds accurate report data, sanitized PDF filename, and w
   assert.deepEqual(wrapped, ['가나다라', '마바사아', '자차']);
 });
 
-test('ISO45001_DOCUMENTS registers 3 사규, M-01, P-01~P-15, G-01~G-26 in order and filters by level and keyword', () => {
-  assert.equal(ISO45001_DOCUMENTS.length, 45);
+test('ISO45001_DOCUMENTS registers 11 법령, 3 사규, M-01, P-01~P-15, G-01~G-26 in order and filters by level and keyword', () => {
+  assert.equal(ISO45001_DOCUMENTS.length, 56);
 
+  const laws = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '',
+    level: 'law',
+  });
   const regulations = filterIso45001Documents(ISO45001_DOCUMENTS, {
     query: '',
     level: 'regulation',
@@ -561,10 +572,41 @@ test('ISO45001_DOCUMENTS registers 3 사규, M-01, P-01~P-15, G-01~G-26 in order
     level: 'guide',
   });
 
+  assert.equal(laws.length, 11);
   assert.equal(regulations.length, 3);
   assert.equal(manuals.length, 1);
   assert.equal(procedures.length, 15);
   assert.equal(guides.length, 26);
+
+  assert.deepEqual(
+    laws.map((d) => d.title),
+    [
+      '중대재해 처벌 등에 관한 법률',
+      '중대재해 처벌 등에 관한 법률 시행령',
+      '산업안전보건법',
+      '산업안전보건법 시행령',
+      '산업안전보건법 시행규칙',
+      '산업안전보건기준에 관한 규칙',
+      '사업장 위험성평가에 관한 지침',
+      '위험물안전관리법',
+      '위험물안전관리법 시행령',
+      '위험물안전관리법 시행규칙',
+      '전남광주통합특별시 위험물 안전관리 조례',
+    ]
+  );
+
+  const ordinanceSearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '조례',
+    level: 'law',
+  });
+  assert.equal(ordinanceSearch.length, 1);
+  assert.equal(ordinanceSearch[0].docCode, '조례 제229호');
+
+  const hazmatLawSearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '위험물',
+    level: 'law',
+  });
+  assert.equal(hazmatLawSearch.length, 4);
 
   assert.deepEqual(
     regulations.map((d) => d.docCode),
@@ -777,12 +819,12 @@ test('fileDownload selects mobile-safe download strategies, encodes base64 clean
   const encoded = uint8ArrayToBase64(sampleBytes);
   assert.equal(Buffer.from(encoded, 'base64').toString('utf8'), '%PDF-1.7 여수엑스포관리');
 
-  // Every form & ISO 45001 PDF must exist in public/ and start with %PDF-
+  // Every form, law, regulation & ISO 45001 PDF must exist in public/ and start with %PDF-
   const allPdfs = [
     ...FORM_TEMPLATES.map((f) => ({ id: f.id, url: f.fileUrl })),
     ...ISO45001_DOCUMENTS.map((d) => ({ id: d.id, url: d.fileUrl })),
   ];
-  assert.equal(allPdfs.length, 60);
+  assert.equal(allPdfs.length, 71);
   for (const item of allPdfs) {
     const diskPath = `public${item.url}`;
     assert.equal(fs.existsSync(diskPath), true, `Missing PDF on disk: ${diskPath}`);

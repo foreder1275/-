@@ -25,7 +25,7 @@ export default defineConfig(() => {
           name: 'YEMC Safety',
           short_name: 'YEMC Safety',
           description:
-            '여수엑스포관리(주) 임직원을 위한 용역·도급·공사 발주 맞춤형 산업안전보건법·중대재해처벌법 서류 진단, 표준 양식 및 사규·ISO45001 매뉴얼 앱',
+            '여수엑스포관리(주) 임직원을 위한 용역·도급·공사 발주 맞춤형 산업안전보건법·중대재해처벌법 서류 진단, 표준 양식 및 법령·사규·안전보건경영시스템 매뉴얼 앱',
           lang: 'ko',
           theme_color: '#1E3A8A',
           background_color: '#F8FAFC',
@@ -69,7 +69,7 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'safety-pdfs-cache',
                 expiration: {
-                  maxEntries: 80,
+                  maxEntries: 120,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {

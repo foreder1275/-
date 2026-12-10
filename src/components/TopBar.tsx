@@ -13,7 +13,7 @@ const NAV_ITEMS: { id: TabId; label: string }[] = [
   { id: 'my_checklists', label: '내 체크리스트' },
   { id: 'all_docs', label: '전체 서류' },
   { id: 'forms', label: '양식 다운로드' },
-  { id: 'iso45001', label: '사규·안전보건경영시스템(ISO45001)' },
+  { id: 'iso45001', label: '법령·사규·안전보건경영시스템' },
   { id: 'emergency_faq', label: '비상·FAQ' },
 ];
 

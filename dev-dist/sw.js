@@ -78,7 +78,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "index.html",
-    "revision": "0.sjni3g0is18"
+    "revision": "0.i4fet4ni2h"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
@@ -90,7 +90,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
   }) => url.origin === self.location.origin && url.pathname.endsWith(".pdf"), new workbox.CacheFirst({
     "cacheName": "safety-pdfs-cache",
     plugins: [new workbox.ExpirationPlugin({
-      maxEntries: 80,
+      maxEntries: 120,
       maxAgeSeconds: 2592000
     }), new workbox.CacheableResponsePlugin({
       statuses: [200]
