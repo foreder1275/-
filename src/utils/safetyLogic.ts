@@ -28,24 +28,23 @@ const CONTRACT_LABEL_MAP: Record<ContractType, string> = CONTRACT_OPTIONS.reduce
 
 /**
  * Toggles a hazard option while enforcing mutual exclusivity with 'none'.
- * - Selecting 'none' clears all specific hazards and leaves ['none'].
+ * - Selecting 'none' clears all specific hazards and leaves ['none']; clicking 'none' again clears it to [].
  * - Selecting any specific hazard removes 'none' and toggles that hazard.
- * - Removing the last specific hazard restores ['none'].
+ * - Removing the last specific hazard returns [] (nothing selected).
  */
 export function toggleHazardSelection(
   current: HazardType[],
   target: HazardType
 ): HazardType[] {
   if (target === 'none') {
-    return ['none'];
+    return current.length === 1 && current[0] === 'none' ? [] : ['none'];
   }
 
   const withoutNone = current.filter((h) => h !== 'none');
   const exists = withoutNone.includes(target);
 
   if (exists) {
-    const next = withoutNone.filter((h) => h !== target);
-    return next.length === 0 ? ['none'] : next;
+    return withoutNone.filter((h) => h !== target);
   }
 
   return [...withoutNone, target];
@@ -53,13 +52,17 @@ export function toggleHazardSelection(
 
 /**
  * Filters and annotates required safety documents based on selected contract type
- * and active hazard types.
+ * and active hazard types. Returns an empty array when no contract type is selected.
  */
 export function filterRequiredDocuments(
-  contractType: ContractType,
+  contractType: ContractType | null,
   hazards: HazardType[],
   allDocuments: SafetyDocument[] = SAFETY_DOCUMENTS
 ): MatchedDocument[] {
+  if (!contractType) {
+    return [];
+  }
+
   const activeHazards = hazards.filter(
     (h): h is Exclude<HazardType, 'none'> => h !== 'none'
   );

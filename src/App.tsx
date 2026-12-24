@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AdminUsersView } from './components/AdminUsersView';
 import { AllDocumentsView } from './components/AllDocumentsView';
+import { AuthGate } from './components/AuthGate';
 import { BottomNav } from './components/BottomNav';
 import { DiagnosisView } from './components/DiagnosisView';
 import { DocumentDetailModal } from './components/DocumentDetailModal';
@@ -11,6 +13,17 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { SaveProjectModal } from './components/SaveProjectModal';
 import { TopBar } from './components/TopBar';
 import { APP_UPDATED_DATE, APP_VERSION } from './constants/version';
+import { useAuth } from './context/AuthContext';
+import {
+  createFirestoreChecklist,
+  deleteFirestoreChecklist,
+  importLocalChecklistsToFirestore,
+  subscribeUserChecklists,
+  updateFirestoreChecklistChecks,
+  updateFirestoreChecklistMemo,
+} from './services/checklistsFirestore';
+import { subscribeAllUsersForAdmin } from './services/usersAdminFirestore';
+import type { UserProfile } from './types/auth';
 import type {
   ContractType,
   HazardType,
@@ -20,6 +33,7 @@ import type {
   SafetyDocument,
   TabId,
 } from './types/safety';
+import { summarizeUsersByStatus } from './utils/authLogic';
 import {
   hasRegisteredBackModalHandler,
   invokeTopBackModalHandler,
@@ -35,10 +49,8 @@ import {
   toggleHazardSelection,
 } from './utils/safetyLogic';
 import {
-  loadDraftDiagnosis,
   loadSavedChecklists,
   saveChecklists,
-  saveDraftDiagnosis,
 } from './utils/storage';
 
 interface ActiveDetailState {
@@ -50,26 +62,37 @@ interface ActiveDetailState {
 }
 
 export default function App() {
+  const {
+    gateState,
+    firebaseUser,
+    profile,
+    isAdmin,
+    isApproved,
+    signOutUser,
+  } = useAuth();
+
   const [activeTab, setActiveTab] = useState<TabId>('diagnosis');
+  const [fatalError, setFatalError] = useState<Error | null>(null);
 
-  // Draft diagnosis wizard state (persisted in LocalStorage)
-  const initialDraft = useMemo(() => loadDraftDiagnosis(), []);
-  const [contractType, setContractType] = useState<ContractType>(
-    initialDraft.contractType
-  );
-  const [workTitle, setWorkTitle] = useState<string>(initialDraft.workTitle);
-  const [hazards, setHazards] = useState<HazardType[]>(initialDraft.hazards);
-  const [draftCheckedIds, setDraftCheckedIds] = useState<string[]>(
-    initialDraft.checkedDocIds
-  );
+  // Draft diagnosis wizard state (starts cleanly unselected on initial home screen)
+  const [contractType, setContractType] = useState<ContractType | null>(null);
+  const [workTitle, setWorkTitle] = useState<string>('');
+  const [hazards, setHazards] = useState<HazardType[]>([]);
+  const [draftCheckedIds, setDraftCheckedIds] = useState<string[]>([]);
 
-  // Saved order checklists (persisted in LocalStorage)
-  const [savedChecklists, setSavedChecklists] = useState<OrderChecklist[]>(() =>
-    loadSavedChecklists()
-  );
+  // Cloud-synced order checklists for the signed-in approved user
+  const [savedChecklists, setSavedChecklists] = useState<OrderChecklist[]>([]);
   const [selectedChecklistId, setSelectedChecklistId] = useState<string | null>(
     null
   );
+  const [legacyLocalChecklists, setLegacyLocalChecklists] = useState<
+    OrderChecklist[]
+  >(() => loadSavedChecklists());
+  const [isImportingLocal, setIsImportingLocal] = useState(false);
+
+  // Admin member management state (subscribed only when isAdmin is true)
+  const [adminUsers, setAdminUsers] = useState<UserProfile[]>([]);
+  const [adminUsersLoading, setAdminUsersLoading] = useState(false);
 
   // Modals & transient feedback
   const [activeDetail, setActiveDetail] = useState<ActiveDetailState | null>(
@@ -77,6 +100,11 @@ export default function App() {
   );
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Debounce timers for Firestore memo updates
+  const memoTimersRef = useRef<Record<string, number>>({});
+  const savedChecklistsRef = useRef<OrderChecklist[]>(savedChecklists);
+  savedChecklistsRef.current = savedChecklists;
 
   // In-app navigation history stack for mobile hardware/gesture & browser Back button
   const navHistoryRef = useRef<NavSnapshot[]>([]);
@@ -94,6 +122,72 @@ export default function App() {
     isSaveModalOpen,
     hasDetailModal: activeDetail !== null,
   };
+
+  if (fatalError) {
+    throw fatalError;
+  }
+
+  // Subscribe to approved user's personal checklists in Firestore
+  useEffect(() => {
+    if (!isApproved || !firebaseUser) {
+      setSavedChecklists([]);
+      setSelectedChecklistId(null);
+      return;
+    }
+
+    const unsubscribe = subscribeUserChecklists(
+      firebaseUser.uid,
+      (list) => {
+        setSavedChecklists(list);
+      },
+      (err) => {
+        setFatalError(err);
+      }
+    );
+
+    return () => {
+      unsubscribe();
+      Object.values(memoTimersRef.current).forEach((timerId) =>
+        window.clearTimeout(timerId)
+      );
+      memoTimersRef.current = {};
+    };
+  }, [isApproved, firebaseUser]);
+
+  // Subscribe to all users list for admins (powers both AdminUsersView and TopBar pending badge)
+  useEffect(() => {
+    if (!isAdmin) {
+      setAdminUsers([]);
+      setAdminUsersLoading(false);
+      return;
+    }
+
+    setAdminUsersLoading(true);
+    const unsubscribe = subscribeAllUsersForAdmin(
+      (list) => {
+        setAdminUsers(list);
+        setAdminUsersLoading(false);
+      },
+      (err) => {
+        setAdminUsersLoading(false);
+        setFatalError(err);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [isAdmin]);
+
+  // Redirect away from admin tab if role is revoked or non-admin
+  useEffect(() => {
+    if (!isAdmin && activeTab === 'admin_users') {
+      setActiveTab('diagnosis');
+    }
+  }, [isAdmin, activeTab]);
+
+  const pendingUsersCount = useMemo(
+    () => summarizeUsersByStatus(adminUsers).pending,
+    [adminUsers]
+  );
 
   const navigateWithHistory = useCallback(
     (nextTab: TabId, nextChecklistId: string | null) => {
@@ -178,6 +272,7 @@ export default function App() {
   // Wire both Android APK native hardware back (window.__yemcHandleBack)
   // and mobile web/PWA browser back button (single-sentinel history guard)
   useEffect(() => {
+    if (!isApproved) return;
     window.__yemcHandleBack = handleBackNavigation;
 
     const currentHistoryState = window.history.state as
@@ -204,22 +299,7 @@ export default function App() {
         delete window.__yemcHandleBack;
       }
     };
-  }, [handleBackNavigation]);
-
-  // Sync draft diagnosis to LocalStorage
-  useEffect(() => {
-    saveDraftDiagnosis({
-      contractType,
-      workTitle,
-      hazards,
-      checkedDocIds: draftCheckedIds,
-    });
-  }, [contractType, workTitle, hazards, draftCheckedIds]);
-
-  // Sync saved checklists to LocalStorage
-  useEffect(() => {
-    saveChecklists(savedChecklists);
-  }, [savedChecklists]);
+  }, [handleBackNavigation, isApproved]);
 
   // Auto-dismiss feedback toast
   useEffect(() => {
@@ -249,11 +329,22 @@ export default function App() {
   };
 
   const handleResetDiagnosis = () => {
-    setContractType('maintenance');
+    setContractType(null);
     setWorkTitle('');
-    setHazards(['none']);
+    setHazards([]);
     setDraftCheckedIds([]);
     setToastMessage('진단 조건과 체크 내역을 초기화했습니다.');
+  };
+
+  const handleOpenSaveModal = () => {
+    if (!contractType) {
+      if (activeTab !== 'diagnosis') {
+        navigateWithHistory('diagnosis', null);
+      }
+      setToastMessage('먼저 맞춤진단에서 계약 유형을 선택해 주세요.');
+      return;
+    }
+    setIsSaveModalOpen(true);
   };
 
   const handleSaveProject = (payload: {
@@ -262,6 +353,7 @@ export default function App() {
     department: string;
     memo: string;
   }) => {
+    if (!firebaseUser || !contractType) return;
     const newOrder = createOrderChecklist({
       title: payload.title,
       vendorName: payload.vendorName,
@@ -277,26 +369,46 @@ export default function App() {
     setIsSaveModalOpen(false);
     navigateWithHistory('my_checklists', newOrder.id);
     setToastMessage(`"${newOrder.title}" 체크리스트가 저장되었습니다.`);
+
+    void createFirestoreChecklist(newOrder, firebaseUser.uid).catch((err) => {
+      setFatalError(err instanceof Error ? err : new Error(String(err)));
+    });
   };
 
-  const handleToggleSavedDocCheck = (checklistId: string, docId: string) => {
-    setSavedChecklists((prev) =>
-      prev.map((item) => {
-        if (item.id !== checklistId) return item;
-        const exists = item.checkedDocIds.includes(docId);
-        const nextChecked = exists
-          ? item.checkedDocIds.filter((id) => id !== docId)
-          : [...item.checkedDocIds, docId];
-        return {
-          ...item,
-          checkedDocIds: nextChecked,
-          updatedAt: new Date().toISOString(),
-        };
-      })
-    );
-  };
+  const handleToggleSavedDocCheck = useCallback(
+    (checklistId: string, docId: string) => {
+      const target = savedChecklistsRef.current.find(
+        (item) => item.id === checklistId
+      );
+      if (!target) return;
 
-  const handleResetSavedChecks = (checklistId: string) => {
+      const exists = target.checkedDocIds.includes(docId);
+      const nextChecked = exists
+        ? target.checkedDocIds.filter((id) => id !== docId)
+        : [...target.checkedDocIds, docId];
+
+      setSavedChecklists((prev) =>
+        prev.map((item) =>
+          item.id === checklistId
+            ? {
+                ...item,
+                checkedDocIds: nextChecked,
+                updatedAt: new Date().toISOString(),
+              }
+            : item
+        )
+      );
+
+      void updateFirestoreChecklistChecks(checklistId, nextChecked).catch(
+        (err) => {
+          setFatalError(err instanceof Error ? err : new Error(String(err)));
+        }
+      );
+    },
+    []
+  );
+
+  const handleResetSavedChecks = useCallback((checklistId: string) => {
     setSavedChecklists((prev) =>
       prev.map((item) =>
         item.id === checklistId
@@ -304,28 +416,75 @@ export default function App() {
           : item
       )
     );
-  };
+    void updateFirestoreChecklistChecks(checklistId, []).catch((err) => {
+      setFatalError(err instanceof Error ? err : new Error(String(err)));
+    });
+  }, []);
 
-  const handleUpdateSavedMemo = (checklistId: string, memo: string) => {
-    setSavedChecklists((prev) =>
-      prev.map((item) =>
-        item.id === checklistId
-          ? { ...item, memo, updatedAt: new Date().toISOString() }
-          : item
-      )
-    );
-  };
+  const handleUpdateSavedMemo = useCallback(
+    (checklistId: string, memo: string) => {
+      setSavedChecklists((prev) =>
+        prev.map((item) =>
+          item.id === checklistId
+            ? { ...item, memo, updatedAt: new Date().toISOString() }
+            : item
+        )
+      );
 
-  const handleDeleteChecklist = (checklistId: string) => {
+      if (memoTimersRef.current[checklistId]) {
+        window.clearTimeout(memoTimersRef.current[checklistId]);
+      }
+      memoTimersRef.current[checklistId] = window.setTimeout(() => {
+        delete memoTimersRef.current[checklistId];
+        void updateFirestoreChecklistMemo(checklistId, memo).catch((err) => {
+          setFatalError(err instanceof Error ? err : new Error(String(err)));
+        });
+      }, 1000);
+    },
+    []
+  );
+
+  const handleDeleteChecklist = useCallback((checklistId: string) => {
+    if (memoTimersRef.current[checklistId]) {
+      window.clearTimeout(memoTimersRef.current[checklistId]);
+      delete memoTimersRef.current[checklistId];
+    }
     setSavedChecklists((prev) => prev.filter((item) => item.id !== checklistId));
     navHistoryRef.current = navHistoryRef.current.filter(
       (entry) => entry.selectedChecklistId !== checklistId
     );
     setSelectedChecklistId(null);
     setToastMessage('발주 체크리스트를 삭제했습니다.');
-  };
+
+    void deleteFirestoreChecklist(checklistId).catch((err) => {
+      setFatalError(err instanceof Error ? err : new Error(String(err)));
+    });
+  }, []);
+
+  const handleImportLocalChecklists = useCallback(async () => {
+    if (!firebaseUser || legacyLocalChecklists.length === 0 || isImportingLocal) {
+      return;
+    }
+    setIsImportingLocal(true);
+    try {
+      const count = await importLocalChecklistsToFirestore(
+        legacyLocalChecklists,
+        firebaseUser.uid
+      );
+      saveChecklists([]);
+      setLegacyLocalChecklists([]);
+      setToastMessage(
+        `기존 체크리스트 ${count}건을 내 계정으로 불러왔습니다.`
+      );
+    } catch (err) {
+      setFatalError(err instanceof Error ? err : new Error(String(err)));
+    } finally {
+      setIsImportingLocal(false);
+    }
+  }, [firebaseUser, legacyLocalChecklists, isImportingLocal]);
 
   const handleSelectTab = (tab: TabId) => {
+    if (tab === 'admin_users' && !isAdmin) return;
     navigateWithHistory(tab, null);
   };
 
@@ -352,7 +511,12 @@ export default function App() {
     }
     const checklistId = activeDetail.context;
     return (docId: string) => handleToggleSavedDocCheck(checklistId, docId);
-  }, [activeDetail]);
+  }, [activeDetail, handleToggleSavedDocCheck]);
+
+  // Gate entire application until signed in AND approved by an administrator
+  if (gateState !== 'approved' || !profile) {
+    return <AuthGate />;
+  }
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] print:bg-white text-slate-900 flex flex-col">
@@ -360,7 +524,11 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         savedCount={savedChecklists.length}
-        onQuickCreate={() => setIsSaveModalOpen(true)}
+        isAdmin={isAdmin}
+        pendingUsersCount={pendingUsersCount}
+        userName={profile.name}
+        userRole={profile.role}
+        onSignOut={() => void signOutUser()}
       />
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 lg:px-6 pt-5 pb-10 lg:pb-12 print:max-w-none print:px-0 print:pt-0 print:pb-0">
@@ -386,7 +554,7 @@ export default function App() {
                 context: 'draft',
               })
             }
-            onOpenSaveModal={() => setIsSaveModalOpen(true)}
+            onOpenSaveModal={handleOpenSaveModal}
           />
         )}
 
@@ -420,6 +588,9 @@ export default function App() {
             }
             onGoToDiagnosis={() => handleSelectTab('diagnosis')}
             onNotify={setToastMessage}
+            legacyLocalCount={legacyLocalChecklists.length}
+            onImportLocalChecklists={() => void handleImportLocalChecklists()}
+            isImportingLocal={isImportingLocal}
           />
         )}
 
@@ -428,6 +599,14 @@ export default function App() {
         {activeTab === 'forms' && <FormsDownloadView />}
 
         {activeTab === 'iso45001' && <Iso45001View />}
+
+        {activeTab === 'admin_users' && isAdmin && (
+          <AdminUsersView
+            users={adminUsers}
+            loading={adminUsersLoading}
+            onNotify={setToastMessage}
+          />
+        )}
       </main>
 
       <footer className="border-t border-slate-200 bg-white pb-20 lg:pb-0 print:hidden">

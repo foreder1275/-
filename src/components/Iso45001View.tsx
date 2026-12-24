@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Download,
+  ExternalLink,
   Eye,
   FileText,
   Loader2,
+  Scale,
   Search,
   X,
 } from 'lucide-react';
@@ -13,8 +15,19 @@ import {
   ISO45001_DOCUMENTS,
   ISO45001_LEVELS,
 } from '../data/iso45001';
+import { fetchLawSyncStatus } from '../services/lawSyncApi';
 import type { Iso45001Document, Iso45001Level } from '../types/safety';
 import { downloadFileFromUrl } from '../utils/fileDownload';
+import {
+  buildOfficialLawWebUrl,
+  getMonitoredLawById,
+  sanitizeLawGoKrUrl,
+  type LawRevisionStatus,
+  type LawSyncItem,
+  type LawSyncStatusResponse,
+} from '../utils/lawSyncLogic';
+import { LawRevisionModal } from './LawRevisionModal';
+import { LawSyncPanel } from './LawSyncPanel';
 import { PdfPreviewModal } from './PdfPreviewModal';
 
 const LEVEL_THEME: Record<
@@ -104,18 +117,100 @@ const LEVEL_THEME: Record<
   },
 };
 
+function getLawCardStatusMeta(status: LawRevisionStatus): {
+  label: string;
+  className: string;
+} {
+  switch (status) {
+    case 'amended':
+      return {
+        label: '개정 감지',
+        className: 'bg-rose-100 text-rose-800 border-rose-200',
+      };
+    case 'upcoming':
+      return {
+        label: '시행 예정',
+        className: 'bg-amber-100 text-amber-900 border-amber-200',
+      };
+    case 'up_to_date':
+      return {
+        label: '현행 일치',
+        className: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+      };
+    case 'error':
+      return {
+        label: '조회 지연',
+        className: 'bg-slate-200 text-slate-700 border-slate-300',
+      };
+    case 'unconfigured':
+    default:
+      return {
+        label: '연동 대기',
+        className: 'bg-white/90 text-indigo-800 border-indigo-200',
+      };
+  }
+}
+
 export function Iso45001View() {
   const [query, setQuery] = useState('');
   const [levelFilter, setLevelFilter] = useState<Iso45001Level | 'all'>('all');
+  const [onlyChangedLaws, setOnlyChangedLaws] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<Iso45001Document | null>(null);
+  const [revisionDoc, setRevisionDoc] = useState<Iso45001Document | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadFeedback, setDownloadFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
   } | null>(null);
 
+  const [lawSyncStatus, setLawSyncStatus] =
+    useState<LawSyncStatusResponse | null>(null);
+  const [lawSyncLoading, setLawSyncLoading] = useState(true);
+  const [lawSyncRefreshing, setLawSyncRefreshing] = useState(false);
+  const [lawSyncOffline, setLawSyncOffline] = useState(false);
+
+  const loadLawSyncStatus = useCallback(
+    async (forceRefresh: boolean, signal?: AbortSignal) => {
+      if (forceRefresh) {
+        setLawSyncRefreshing(true);
+      } else {
+        setLawSyncLoading(true);
+      }
+
+      try {
+        const result = await fetchLawSyncStatus(forceRefresh, signal);
+        setLawSyncStatus(result.data);
+        setLawSyncOffline(result.offline);
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+      } finally {
+        if (!signal?.aborted) {
+          setLawSyncLoading(false);
+          setLawSyncRefreshing(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadLawSyncStatus(false, controller.signal);
+    return () => controller.abort();
+  }, [loadLawSyncStatus]);
+
+  const lawSyncById = useMemo(() => {
+    const map: Record<string, LawSyncItem> = {};
+    if (lawSyncStatus?.items) {
+      for (const item of lawSyncStatus.items) {
+        map[item.lawId] = item;
+      }
+    }
+    return map;
+  }, [lawSyncStatus]);
+
   const handleDownloadDoc = async (doc: Iso45001Document) => {
-    if (downloadingId) return;
+    if (downloadingId || !doc.fileUrl || !doc.downloadFileName) return;
     setDownloadingId(doc.id);
     setDownloadFeedback(null);
     const result = await downloadFileFromUrl(doc.fileUrl, doc.downloadFileName);
@@ -146,14 +241,18 @@ export function Iso45001View() {
     }
   };
 
-  const filteredDocs = useMemo(
-    () =>
-      filterIso45001Documents(ISO45001_DOCUMENTS, {
-        query,
-        level: levelFilter,
-      }),
-    [query, levelFilter]
-  );
+  const filteredDocs = useMemo(() => {
+    const base = filterIso45001Documents(ISO45001_DOCUMENTS, {
+      query,
+      level: levelFilter,
+    });
+    if (!onlyChangedLaws) return base;
+    return base.filter((doc) => {
+      if (doc.level !== 'law') return false;
+      const syncItem = lawSyncById[doc.id];
+      return syncItem?.status === 'amended' || syncItem?.status === 'upcoming';
+    });
+  }, [query, levelFilter, onlyChangedLaws, lawSyncById]);
 
   const levelMetaMap = useMemo(
     () =>
@@ -167,7 +266,14 @@ export function Iso45001View() {
     []
   );
 
-  const hasFilters = query.trim() !== '' || levelFilter !== 'all';
+  const lawDocsCount = useMemo(
+    () => ISO45001_DOCUMENTS.filter((d) => d.level === 'law').length,
+    []
+  );
+
+  const hasFilters =
+    query.trim() !== '' || levelFilter !== 'all' || onlyChangedLaws;
+  const showLawSyncPanel = levelFilter === 'all' || levelFilter === 'law';
 
   return (
     <div className="space-y-5">
@@ -176,8 +282,7 @@ export function Iso45001View() {
           법령·사규·안전보건경영시스템
         </h1>
         <p className="text-sm text-slate-600 mt-1">
-          안전·보건 관계 법령(법률·시행령·시행규칙·고시·조례), 여수엑스포관리(주) 안전보건 사규 및 KS Q ISO 45001:2018 매뉴얼(M)·절차서(P)·지침서(G)를
-          미리보기하거나 기기에 내려받을 수 있습니다.
+          안전·보건 관계 법령·고시·자치조례는 법제처 원문과 최신 개정 현황으로 바로 확인하고, 여수엑스포관리(주) 안전보건 사규 및 KS Q ISO 45001:2018 매뉴얼(M)·절차서(P)·지침서(G)는 미리보기하거나 기기에 내려받을 수 있습니다.
         </p>
       </div>
 
@@ -196,7 +301,7 @@ export function Iso45001View() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="법령명·문서번호·문서명 검색 (예: 중대재해처벌법, 산안법, 위험물, 조례, 사규, M-01, P-02, G-16)"
+            placeholder="법령명·문서번호·문서명 검색 (예: 중대재해처벌법, 산안법, 건설기술 진흥법, 산안비, 시설물, 위험물, 사규, M-01)"
             className="w-full min-h-[46px] pl-10 pr-10 py-2.5 text-sm rounded-xl border border-slate-300 bg-[#F8FAFC] focus:bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A] focus:border-[#1E3A8A]"
           />
           {query && (
@@ -214,7 +319,9 @@ export function Iso45001View() {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           <button
             type="button"
-            onClick={() => setLevelFilter('all')}
+            onClick={() => {
+              setLevelFilter('all');
+            }}
             className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors border ${
               levelFilter === 'all'
                 ? 'bg-slate-900 text-white border-slate-900'
@@ -233,7 +340,12 @@ export function Iso45001View() {
               <button
                 key={level.id}
                 type="button"
-                onClick={() => setLevelFilter(level.id)}
+                onClick={() => {
+                  setLevelFilter(level.id);
+                  if (level.id !== 'law') {
+                    setOnlyChangedLaws(false);
+                  }
+                }}
                 className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors inline-flex items-center gap-1.5 ${
                   isActive ? theme.filterActive : theme.filterIdle
                 }`}
@@ -255,6 +367,25 @@ export function Iso45001View() {
         </div>
       </section>
 
+      {/* 법제처 국가법령정보센터 개정 감지 패널 */}
+      {showLawSyncPanel && (
+        <LawSyncPanel
+          syncStatus={lawSyncStatus}
+          loading={lawSyncLoading}
+          refreshing={lawSyncRefreshing}
+          offline={lawSyncOffline}
+          onlyChangedFilter={onlyChangedLaws}
+          onToggleOnlyChanged={() => {
+            setOnlyChangedLaws((prev) => {
+              const next = !prev;
+              if (next) setLevelFilter('law');
+              return next;
+            });
+          }}
+          onRefresh={() => void loadLawSyncStatus(true)}
+        />
+      )}
+
       {/* Result Count */}
       <div className="flex items-center justify-between text-xs text-slate-500 px-1">
         <span className="tabular-nums">
@@ -267,6 +398,7 @@ export function Iso45001View() {
             onClick={() => {
               setQuery('');
               setLevelFilter('all');
+              setOnlyChangedLaws(false);
             }}
             className="font-semibold text-[#1E3A8A] hover:underline"
           >
@@ -290,6 +422,7 @@ export function Iso45001View() {
               onClick={() => {
                 setQuery('');
                 setLevelFilter('all');
+                setOnlyChangedLaws(false);
               }}
               className="mt-2 min-h-[44px] px-4 rounded-xl text-xs font-bold bg-[#1E3A8A] text-white hover:bg-[#1E40AF]"
             >
@@ -302,6 +435,24 @@ export function Iso45001View() {
           {filteredDocs.map((doc) => {
             const theme = LEVEL_THEME[doc.level];
             const meta = levelMetaMap[doc.level];
+            const syncItem = doc.level === 'law' ? lawSyncById[doc.id] : undefined;
+            const monitored = doc.level === 'law' ? getMonitoredLawById(doc.id) : null;
+            const lawStatusMeta =
+              doc.level === 'law'
+                ? getLawCardStatusMeta(syncItem?.status ?? 'unconfigured')
+                : null;
+            const contractScopes =
+              syncItem?.contractScopes ?? monitored?.contractScopes ?? [];
+            const hasLocalPdf = Boolean(doc.fileUrl && doc.downloadFileName);
+            const safeOfficialUrl =
+              doc.level === 'law'
+                ? sanitizeLawGoKrUrl(
+                    syncItem?.officialWebUrl,
+                    monitored?.officialWebUrl ??
+                      buildOfficialLawWebUrl('law', doc.title)
+                  )
+                : '';
+
             return (
               <article
                 key={doc.id}
@@ -330,10 +481,43 @@ export function Iso45001View() {
                       className={`font-mono font-semibold tabular-nums whitespace-nowrap shrink-0 ${theme.metaText}`}
                     >
                       {doc.level === 'law'
-                        ? `${doc.docCode} · ${doc.pageCount}p`
+                        ? hasLocalPdf
+                          ? `${doc.docCode} · ${doc.pageCount}p`
+                          : `${doc.docCode} · 법제처 연동`
                         : `${doc.revision} · ${doc.pageCount}p`}
                     </span>
                   </div>
+
+                  {/* Law Revision Status & Contract Scope Strip */}
+                  {doc.level === 'law' && lawStatusMeta && (
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${lawStatusMeta.className}`}
+                        >
+                          {lawStatusMeta.label}
+                        </span>
+                        {contractScopes.length > 0 && (
+                          <span className="text-[11px] font-medium text-indigo-900/80">
+                            적용: {contractScopes.join('·')}
+                          </span>
+                        )}
+                      </div>
+                      {syncItem &&
+                        (syncItem.status === 'amended' ||
+                          syncItem.status === 'upcoming') && (
+                          <p
+                            className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border leading-snug ${
+                              syncItem.status === 'amended'
+                                ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                : 'bg-amber-50 text-amber-900 border-amber-200'
+                            }`}
+                          >
+                            {syncItem.statusMessage}
+                          </p>
+                        )}
+                    </div>
+                  )}
 
                   {/* Title & Revision Info */}
                   <div>
@@ -377,42 +561,105 @@ export function Iso45001View() {
 
                 {/* Action Buttons */}
                 <div
-                  className={`pt-2.5 border-t flex items-center gap-2 ${theme.divider}`}
+                  className={`pt-2.5 border-t ${theme.divider} ${
+                    doc.level === 'law'
+                      ? hasLocalPdf
+                        ? 'grid grid-cols-3 gap-1.5'
+                        : 'grid grid-cols-2 gap-2'
+                      : 'flex items-center gap-2'
+                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setPreviewDoc(doc)}
-                    aria-label={`${doc.docCode} ${doc.title} 미리보기`}
-                    className={`min-h-[44px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A] ${theme.previewBtn}`}
-                  >
-                    <Eye className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>미리보기</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDownloadDoc(doc)}
-                    disabled={downloadingId === doc.id}
-                    aria-label={`${doc.docCode} ${doc.title} 다운로드`}
-                    className="flex-1 min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-bold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] active:scale-[0.99] disabled:opacity-70 transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#1E3A8A]"
-                  >
-                    {downloadingId === doc.id ? (
-                      <>
-                        <Loader2
-                          className="w-4 h-4 shrink-0 animate-spin"
+                  {doc.level === 'law' && (
+                    <button
+                      type="button"
+                      onClick={() => setRevisionDoc(doc)}
+                      aria-label={
+                        hasLocalPdf
+                          ? `${doc.title} 법제처 개정 비교 및 원문 확인`
+                          : `${doc.title} 법제처 개정 비교 및 조문 확인`
+                      }
+                      className="min-h-[44px] px-2.5 rounded-xl text-xs font-bold text-indigo-950 bg-white border border-indigo-300 hover:bg-indigo-100/70 transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]"
+                    >
+                      <Scale className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>{hasLocalPdf ? '개정·원문' : '개정·조문'}</span>
+                    </button>
+                  )}
+
+                  {doc.level === 'law' && !hasLocalPdf ? (
+                    <a
+                      href={safeOfficialUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`${doc.title} 국가법령정보센터 원문 열기`}
+                      className="min-h-[44px] px-2.5 rounded-xl text-xs font-bold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] active:scale-[0.99] transition-all inline-flex items-center justify-center gap-1 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#1E3A8A]"
+                    >
+                      <span>법제처 원문</span>
+                      <ExternalLink
+                        className="w-3.5 h-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                    </a>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDoc(doc)}
+                        aria-label={`${doc.docCode} ${doc.title} 미리보기`}
+                        className={`min-h-[44px] rounded-xl font-semibold transition-colors inline-flex items-center justify-center whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A] ${
+                          doc.level === 'law'
+                            ? 'px-2 text-xs gap-1'
+                            : 'px-3.5 text-xs sm:text-sm gap-1.5 shrink-0'
+                        } ${theme.previewBtn}`}
+                      >
+                        <Eye
+                          className={
+                            doc.level === 'law'
+                              ? 'w-3.5 h-3.5 shrink-0'
+                              : 'w-4 h-4 shrink-0'
+                          }
                           aria-hidden="true"
                         />
-                        <span>저장 중...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Download
-                          className="w-4 h-4 shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span>문서 다운로드</span>
-                      </>
-                    )}
-                  </button>
+                        <span>미리보기</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadDoc(doc)}
+                        disabled={downloadingId === doc.id}
+                        aria-label={`${doc.docCode} ${doc.title} 다운로드`}
+                        className={`min-h-[44px] rounded-xl font-bold text-white bg-[#1E3A8A] hover:bg-[#1E40AF] active:scale-[0.99] disabled:opacity-70 transition-all inline-flex items-center justify-center whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#1E3A8A] ${
+                          doc.level === 'law'
+                            ? 'px-2 text-xs gap-1'
+                            : 'flex-1 px-3.5 text-xs sm:text-sm gap-1.5'
+                        }`}
+                      >
+                        {downloadingId === doc.id ? (
+                          <>
+                            <Loader2
+                              className={
+                                doc.level === 'law'
+                                  ? 'w-3.5 h-3.5 shrink-0 animate-spin'
+                                  : 'w-4 h-4 shrink-0 animate-spin'
+                              }
+                              aria-hidden="true"
+                            />
+                            <span>저장 중...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Download
+                              className={
+                                doc.level === 'law'
+                                  ? 'w-3.5 h-3.5 shrink-0'
+                                  : 'w-4 h-4 shrink-0'
+                              }
+                              aria-hidden="true"
+                            />
+                            <span>다운로드</span>
+                          </>
+                        )}
+                      </button>
+                    </>
+                  )}
                 </div>
               </article>
             );
@@ -453,11 +700,20 @@ export function Iso45001View() {
 
       {/* Guidance Note */}
       <p className="text-xs text-slate-500 px-1">
-        안내: 본 메뉴에는 안전·보건 관계 법령 11종(중대재해처벌법·산업안전보건법·위험물안전관리법 및 시행령·시행규칙·고시·조례), 여수엑스포관리(주) 안전보건 사규(규정 제30·31·69호) 및 안전보건경영시스템(KS Q ISO 45001:2018) 매뉴얼(M-01), 절차서(P-01~P-15), 지침서(G-01~G-26) 전체 {ISO45001_DOCUMENTS.length}종이 게시되어 있습니다.
+        안내: 본 메뉴에는 안전·보건 관계 법령 {lawDocsCount}종(법률·시행령·시행규칙·고시·자치조례 전체 법제처 원문 실시간 연동), 여수엑스포관리(주) 안전보건 사규(규정 제30·31·69호) 및 안전보건경영시스템(KS Q ISO 45001:2018) 매뉴얼(M-01), 절차서(P-01~P-15), 지침서(G-01~G-26) 전체 {ISO45001_DOCUMENTS.length}종이 게시되어 있습니다.
       </p>
 
+      {/* Law Revision Comparison Modal */}
+      {revisionDoc && (
+        <LawRevisionModal
+          doc={revisionDoc}
+          onClose={() => setRevisionDoc(null)}
+          onOpenPdfPreview={(doc) => setPreviewDoc(doc)}
+        />
+      )}
+
       {/* In-App Canvas PDF Preview Modal */}
-      {previewDoc && (
+      {previewDoc && previewDoc.fileUrl && previewDoc.downloadFileName && (
         <PdfPreviewModal
           form={{
             title:
@@ -466,8 +722,8 @@ export function Iso45001View() {
                 : previewDoc.level === 'regulation'
                   ? `${previewDoc.docCode} · ${previewDoc.title}`
                   : `${previewDoc.docCode}. ${previewDoc.title}`,
-            fileType: previewDoc.fileType,
-            pageCount: previewDoc.pageCount,
+            fileType: 'PDF',
+            pageCount: previewDoc.pageCount ?? 1,
             fileUrl: previewDoc.fileUrl,
             downloadFileName: previewDoc.downloadFileName,
           }}

@@ -1,0 +1,298 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'foreder127@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedEmail()
+        && hasUserDoc()
+        && currentUserDoc().role == 'admin'
+        && currentUserDoc().status == 'approved'
+      );
+    }
+
+    function isApprovedUser() {
+      return isBootstrapAdmin() || (
+        isVerifiedEmail()
+        && hasUserDoc()
+        && currentUserDoc().status == 'approved'
+      );
+    }
+
+    function isValidDepartment(dept) {
+      return dept is string
+        && dept.size() <= 30
+        && dept in ['경영지원부', '사업운영부', '시설안전부', '기획마케팅부'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'name',
+          'department',
+          'position',
+          'requestNote',
+          'role',
+          'status',
+          'rejectionReason',
+          'reviewedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'name',
+          'department',
+          'position',
+          'requestNote',
+          'role',
+          'status',
+          'rejectionReason',
+          'reviewedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 50
+        && isValidDepartment(data.department)
+        && data.position is string && data.position.size() <= 40
+        && data.requestNote is string && data.requestNote.size() <= 300
+        && data.role is string && data.role in ['admin', 'user']
+        && data.status is string && data.status in ['pending', 'approved', 'rejected']
+        && data.rejectionReason is string && data.rejectionReason.size() <= 300
+        && data.reviewedBy is string && data.reviewedBy.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChecklist(data) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'title',
+          'vendorName',
+          'department',
+          'contractType',
+          'hazards',
+          'checkedDocIds',
+          'memo',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'title',
+          'vendorName',
+          'department',
+          'contractType',
+          'hazards',
+          'checkedDocIds',
+          'memo',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
+        && data.vendorName is string && data.vendorName.size() <= 100
+        && isValidDepartment(data.department)
+        && data.contractType is string && data.contractType in ['service', 'maintenance', 'construction']
+        && data.hazards is list && data.hazards.size() >= 1 && data.hazards.size() <= 6
+        && data.hazards.hasOnly(['none', 'hotwork', 'electrical', 'confined', 'height', 'diving'])
+        && data.hazards[0] is string && data.hazards[0].size() <= 30
+        && data.checkedDocIds is list && data.checkedDocIds.size() <= 50
+        && (data.checkedDocIds.size() == 0 || (data.checkedDocIds[0] is string && data.checkedDocIds[0].size() <= 80))
+        && data.memo is string && data.memo.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 3. Collection: /users/{userId} (PII Isolated: Owner or Admin only)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId || isAdmin()
+      );
+
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().role == 'user'
+            && incoming().status == 'pending'
+            && incoming().rejectionReason == ''
+            && incoming().reviewedBy == ''
+          ) || (
+            isBootstrapAdmin()
+            && incoming().role == 'admin'
+            && incoming().status == 'approved'
+          )
+        );
+
+      allow update: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Admin approval / rejection / role update (cannot demote or lock out bootstrap admin)
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role',
+              'status',
+              'rejectionReason',
+              'reviewedBy',
+              'department',
+              'position',
+              'updatedAt'
+            ])
+            && (
+              existing().email != 'foreder127@gmail.com'
+              || (incoming().role == 'admin' && incoming().status == 'approved')
+            )
+          ) ||
+          // Action 2: Rejected user updates info and resubmits approval request
+          (
+            request.auth.uid == userId
+            && existing().status == 'rejected'
+            && incoming().status == 'pending'
+            && incoming().role == 'user'
+            && incoming().rejectionReason == ''
+            && incoming().reviewedBy == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'department',
+              'position',
+              'requestNote',
+              'status',
+              'rejectionReason',
+              'reviewedBy',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 3: Member edits own non-RBAC profile fields
+          (
+            request.auth.uid == userId
+            && existing().status != 'rejected'
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'department',
+              'position',
+              'requestNote',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin()
+        && isValidId(userId)
+        && userId != request.auth.uid
+        && existing().email != 'foreder127@gmail.com';
+    }
+
+    // 4. Collection: /checklists/{checklistId} (Approved users own checklists; Admins can oversee)
+    match /checklists/{checklistId} {
+      allow get: if isSignedIn()
+        && isValidId(checklistId)
+        && isApprovedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && isApprovedUser()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(checklistId)
+        && isValidChecklist(incoming())
+        && incoming().id == checklistId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isApprovedUser();
+
+      allow update: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(checklistId)
+        && isValidChecklist(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isApprovedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'vendorName',
+          'department',
+          'contractType',
+          'hazards',
+          'checkedDocIds',
+          'memo',
+          'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(checklistId)
+        && isApprovedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+  }
+}

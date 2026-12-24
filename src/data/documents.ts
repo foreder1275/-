@@ -482,7 +482,7 @@ export const SAFETY_DOCUMENTS: SafetyDocument[] = [
     legalSummary: '크레인·고소작업대·지게차 등 위험기계·건설기계의 법정 안전검사 유효기간과 조종원의 적법 면허·보험 가입 여부를 반입 전 확인할 의무',
     mandatoryForContracts: [],
     requiredForHazards: [],
-    triggerNote: '중장비·지게차 반입 작업 시 필수 (전체 서류 참조)',
+    triggerNote: '중장비·지게차 반입 작업 시 필수 (발주 관련 서류 참조)',
     reviewPoints: [
       '건설기계등록증, 정기 안전검사 합격증명서(유효기간 경과 여부), 종합보험(대인·대물) 가입증명서가 모두 유효한지 확인합니다.',
       '실제 운전하는 조종원의 건설기계조종사 면허증(지게차·기중기·굴착기 등)과 신분증이 일치하는지 확인합니다.',
@@ -526,7 +526,7 @@ export const SAFETY_DOCUMENTS: SafetyDocument[] = [
     legalSummary: '도료·에폭시·세척제·수처리약품 등 화학물질 반입 시 국문 MSDS 비치, 경고표시 부착, 환기 및 보호구 대책을 사전 확인할 의무',
     mandatoryForContracts: [],
     requiredForHazards: [],
-    triggerNote: '화학물질·도장·방수제 반입 시 필수 (전체 서류 참조)',
+    triggerNote: '화학물질·도장·방수제 반입 시 필수 (발주 관련 서류 참조)',
     reviewPoints: [
       '현장에 반입되는 모든 도료·신나·방수제·약품의 최신 국문 MSDS 목록이 제출되었고, 소분 용기에도 경고표지가 부착될 계획인지 확인합니다.',
       '유기용제 증기·분진 흡입 방지를 위한 이동식 환기팬 설치 계획과 적정 정화통이 장착된 방독마스크·내화학장갑 지급 계획을 검토합니다.',
@@ -548,7 +548,7 @@ export const SAFETY_DOCUMENTS: SafetyDocument[] = [
     legalSummary: '지반 굴착 전 지하 전력·가스·상하수도 매설물 파손 방지 조치와 지반 붕괴 방지(기울기 준수 또는 흙막이 지보공 설치·점검)를 확인할 의무',
     mandatoryForContracts: [],
     requiredForHazards: [],
-    triggerNote: '굴착·지하매설물 인접 작업 시 필수 (전체 서류 참조)',
+    triggerNote: '굴착·지하매설물 인접 작업 시 필수 (발주 관련 서류 참조)',
     reviewPoints: [
       '박람회장 지하 전력케이블, 도시가스관, 상·하수도, 통신관로 준공도면을 발주부서와 합동 대조하고 인력 시험굴착(줄파기) 구간을 지정했는지 확인합니다.',
       '굴착 깊이 1.5m 이상 시 지질별 법정 굴착면 기울기(별표 11) 준수 또는 흙막이 지보공 설치·정기 점검 계획이 반영되었는지 검토합니다.',

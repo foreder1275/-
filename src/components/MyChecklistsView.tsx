@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronRight,
   ClipboardPlus,
+  CloudUpload,
   FileDown,
   Loader2,
   Trash2,
@@ -31,6 +32,9 @@ interface MyChecklistsViewProps {
   onOpenDetail: (item: MatchedDocument, checklistId: string) => void;
   onGoToDiagnosis: () => void;
   onNotify?: (message: string) => void;
+  legacyLocalCount?: number;
+  onImportLocalChecklists?: () => void;
+  isImportingLocal?: boolean;
 }
 
 function formatDateKo(iso: string): string {
@@ -55,6 +59,9 @@ export function MyChecklistsView({
   onOpenDetail,
   onGoToDiagnosis,
   onNotify,
+  legacyLocalCount = 0,
+  onImportLocalChecklists,
+  isImportingLocal = false,
 }: MyChecklistsViewProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
@@ -204,7 +211,7 @@ export function MyChecklistsView({
           </section>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className="lg:col-span-4 lg:sticky lg:top-20">
+            <div className="lg:col-span-4 lg:sticky lg:top-28">
               <ChecklistProgressCard
                 progress={progress}
                 title="현재 발주 건 준비 현황"
@@ -252,6 +259,30 @@ export function MyChecklistsView({
             <span>새 발주 진단하기</span>
           </button>
         </div>
+
+        {legacyLocalCount > 0 && onImportLocalChecklists && (
+          <div className="rounded-2xl bg-blue-50/80 border border-blue-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs sm:text-sm text-slate-700">
+              <strong className="font-bold text-[#1E3A8A]">
+                이 기기에 기존 저장된 발주 체크리스트 {legacyLocalCount}건
+              </strong>
+              이 있습니다. 내 계정으로 불러와 클라우드에 동기화할 수 있습니다.
+            </div>
+            <button
+              type="button"
+              disabled={isImportingLocal}
+              onClick={onImportLocalChecklists}
+              className="self-start sm:self-auto inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-[#1E3A8A] hover:bg-[#1E40AF] text-white text-xs font-bold disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
+            >
+              {isImportingLocal ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{isImportingLocal ? '불러오는 중...' : '내 계정으로 불러오기'}</span>
+            </button>
+          </div>
+        )}
 
         {checklists.length === 0 ? (
           <div className="rounded-2xl bg-white border border-slate-200 p-10 text-center space-y-3">

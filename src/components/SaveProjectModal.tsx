@@ -7,7 +7,7 @@ import { getContractLabel, getHazardLabel } from '../utils/safetyLogic';
 interface SaveProjectModalProps {
   isOpen: boolean;
   initialTitle?: string;
-  contractType: ContractType;
+  contractType: ContractType | null;
   hazards: HazardType[];
   checkedCount: number;
   totalCount: number;
@@ -47,7 +47,7 @@ export function SaveProjectModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, initialTitle, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !contractType) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,7 +117,10 @@ export function SaveProjectModal({
               </span>
             </div>
             <div>
-              위험 작업: {hazards.map(getHazardLabel).join(' · ')}
+              위험 작업:{' '}
+              {hazards.length > 0
+                ? hazards.map(getHazardLabel).join(' · ')
+                : '해당 없음'}
             </div>
           </div>
 

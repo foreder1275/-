@@ -3,21 +3,21 @@ import type { ContractType, HazardType, OrderChecklist } from '../types/safety';
 
 const STORAGE_KEYS = {
   CHECKLISTS: 'yeosu_expo_safety_checklists_v1',
-  DRAFT_DIAGNOSIS: 'yeosu_expo_safety_draft_diagnosis_v1',
+  DRAFT_DIAGNOSIS: 'yeosu_expo_safety_draft_diagnosis_v2',
   SEED_ELEVATOR_MIGRATED: 'yeosu_expo_seed_elevator_v1',
 } as const;
 
 export interface DraftDiagnosisState {
-  contractType: ContractType;
+  contractType: ContractType | null;
   workTitle: string;
   hazards: HazardType[];
   checkedDocIds: string[];
 }
 
-const DEFAULT_DRAFT: DraftDiagnosisState = {
-  contractType: 'maintenance',
+export const DEFAULT_DRAFT: DraftDiagnosisState = {
+  contractType: null,
   workTitle: '',
-  hazards: ['none'],
+  hazards: [],
   checkedDocIds: [],
 };
 

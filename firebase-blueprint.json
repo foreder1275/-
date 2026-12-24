@@ -1,0 +1,184 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Platform member profile with role-based access control and admin approval status.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "Verified Google account email address."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Full name of the staff member."
+        },
+        "department": {
+          "type": "string",
+          "enum": ["경영지원부", "사업운영부", "시설안전부", "기획마케팅부"],
+          "maxLength": 30,
+          "description": "Yeosu Expo Management department name."
+        },
+        "position": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Job title or position (optional)."
+        },
+        "requestNote": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional signup request note from the applicant."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "user"],
+          "description": "Access role assigned to the member."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Approval workflow state managed by administrators."
+        },
+        "rejectionReason": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Reason recorded by an admin when rejecting or revoking access."
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Email of the administrator who last reviewed this account."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the signup request was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last profile or approval update."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "name",
+        "department",
+        "position",
+        "requestNote",
+        "role",
+        "status",
+        "rejectionReason",
+        "reviewedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderChecklistDoc": {
+      "title": "OrderChecklistDoc",
+      "description": "Safety document diagnosis checklist saved by an approved staff member.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique checklist identifier matching the document ID."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the approved user who created this checklist."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150,
+          "description": "Order or construction project title."
+        },
+        "vendorName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Contractor or supplier name."
+        },
+        "department": {
+          "type": "string",
+          "enum": ["경영지원부", "사업운영부", "시설안전부", "기획마케팅부"],
+          "maxLength": 30,
+          "description": "Ordering department."
+        },
+        "contractType": {
+          "type": "string",
+          "enum": ["service", "maintenance", "construction"],
+          "description": "Contract category."
+        },
+        "hazards": {
+          "type": "array",
+          "description": "Selected hazardous work types (1 to 6 items)."
+        },
+        "checkedDocIds": {
+          "type": "array",
+          "description": "Checked safety document IDs (0 to 50 items)."
+        },
+        "memo": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional field notes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "title",
+        "vendorName",
+        "department",
+        "contractType",
+        "hazards",
+        "checkedDocIds",
+        "memo",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Member profiles, role assignments, and approval workflow state."
+    },
+    "/checklists/{checklistId}": {
+      "schema": {
+        "$ref": "#/entities/OrderChecklistDoc"
+      },
+      "description": "Saved safety document checklists scoped to approved owners and administrators."
+    }
+  }
+}

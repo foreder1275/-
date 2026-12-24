@@ -89,7 +89,7 @@ export function AllDocumentsView({ onOpenDocument }: AllDocumentsViewProps) {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-          전체 안전보건 서류
+          발주 관련 서류
         </h1>
         <p className="text-sm text-slate-600 mt-1">
           산안법·중대재해처벌법 기준 총 {SAFETY_DOCUMENTS.length}종의 필수·조건부
@@ -234,7 +234,7 @@ export function AllDocumentsView({ onOpenDocument }: AllDocumentsViewProps) {
             }}
             className="mt-4 min-h-[44px] px-4 rounded-xl text-xs font-bold bg-[#1E3A8A] text-white hover:bg-[#1E40AF]"
           >
-            전체 서류 보기
+            발주 관련 서류 보기
           </button>
         </div>
       ) : (

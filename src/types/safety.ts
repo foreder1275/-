@@ -20,7 +20,8 @@ export type TabId =
   | 'my_checklists'
   | 'emergency_faq'
   | 'forms'
-  | 'iso45001';
+  | 'iso45001'
+  | 'admin_users';
 
 export type Iso45001Level = 'law' | 'regulation' | 'manual' | 'procedure' | 'guide';
 
@@ -31,10 +32,10 @@ export interface Iso45001Document {
   level: Iso45001Level;
   revision: string;
   revisedDate: string;
-  fileType: 'PDF';
-  pageCount: number;
-  fileUrl: string;
-  downloadFileName: string;
+  fileType: 'PDF' | 'LAW_API';
+  pageCount?: number;
+  fileUrl?: string;
+  downloadFileName?: string;
   description: string;
   highlights: string[];
   keywords: string[];

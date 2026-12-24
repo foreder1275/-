@@ -1,4 +1,11 @@
-import { ArrowDown, BookmarkPlus, Check, RotateCcw, X } from 'lucide-react';
+import {
+  ArrowDown,
+  BookmarkPlus,
+  Check,
+  ClipboardList,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import { CONTRACT_OPTIONS, HAZARD_OPTIONS } from '../data/documents';
 import type {
   ChecklistProgress,
@@ -6,10 +13,14 @@ import type {
   HazardType,
   MatchedDocument,
 } from '../types/safety';
+import { getHazardLabel } from '../utils/safetyLogic';
 import {
   ChecklistProgressCard,
   ChecklistStageGroup,
 } from './ChecklistStageGroup';
+
+const DEFAULT_WORK_TITLE_PLACEHOLDER =
+  '예: 박람회장 승강기 유지보수 용역, 국제관 옥상 방수공사 등';
 
 const WORK_TITLE_PLACEHOLDERS: Record<ContractType, string> = {
   service: '예: 박람회장 승강기 종합유지보수 용역, 환경관리 용역 등',
@@ -18,7 +29,7 @@ const WORK_TITLE_PLACEHOLDERS: Record<ContractType, string> = {
 };
 
 interface DiagnosisViewProps {
-  contractType: ContractType;
+  contractType: ContractType | null;
   workTitle: string;
   hazards: HazardType[];
   matchedDocs: MatchedDocument[];
@@ -50,6 +61,13 @@ export function DiagnosisView({
   onOpenDetail,
   onOpenSaveModal,
 }: DiagnosisViewProps) {
+  const hasContractSelected = contractType !== null;
+  const isDiagnosisEmpty =
+    contractType === null &&
+    hazards.length === 0 &&
+    workTitle.trim() === '' &&
+    checkedDocIds.length === 0;
+
   const mandatoryCount = matchedDocs.filter(
     (m) => m.level === 'mandatory'
   ).length;
@@ -82,17 +100,80 @@ export function DiagnosisView({
         <button
           type="button"
           onClick={onResetDiagnosis}
-          className="self-start sm:self-auto inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+          disabled={isDiagnosisEmpty}
+          className="self-start sm:self-auto inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:text-slate-600 transition-colors whitespace-nowrap shrink-0"
         >
           <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
           <span>진단 초기화</span>
         </button>
       </div>
 
+      {/* Top Save Current Diagnosis Bar */}
+      <div className="rounded-2xl bg-[#1E3A8A] text-white px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          {workTitle.trim() && (
+            <p className="text-sm font-bold text-white truncate">
+              {workTitle.trim()}
+            </p>
+          )}
+          {hasContractSelected ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <p className="text-xs sm:text-[13px] font-medium text-blue-100 tabular-nums">
+                진단 결과: 총{' '}
+                <strong className="text-white font-bold">
+                  {matchedDocs.length}종
+                </strong>{' '}
+                (필수 {mandatoryCount} · 조건부 {conditionalCount})
+              </p>
+              <span className="text-xs font-mono font-bold text-[#F59E0B] tabular-nums">
+                {progress.percentage}% 완료
+              </span>
+            </div>
+          ) : (
+            <p className="text-xs sm:text-[13px] font-medium text-blue-100 leading-relaxed">
+              아래 <strong className="text-white font-bold">01. 계약 유형</strong>을
+              선택하면 필수 서류 진단 결과와 저장 기능이 활성화됩니다.
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+          {hasContractSelected ? (
+            <>
+              <button
+                type="button"
+                onClick={scrollToResults}
+                className="lg:hidden min-h-[44px] px-4 rounded-xl bg-white/15 text-white border border-white/25 text-sm font-bold hover:bg-white/20 active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                <span>단계별 서류 {matchedDocs.length}종 확인하기</span>
+                <ArrowDown className="w-4 h-4 shrink-0" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={onOpenSaveModal}
+                className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-[#F59E0B] text-slate-950 text-sm font-bold hover:bg-amber-400 active:scale-[0.99] transition-all flex items-center justify-center gap-2 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <BookmarkPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>내 체크리스트에 발주 건으로 저장</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="min-h-[44px] px-4 sm:px-5 rounded-xl bg-white/15 text-blue-100/80 border border-white/15 text-sm font-semibold cursor-not-allowed flex items-center justify-center gap-2 whitespace-nowrap"
+            >
+              <BookmarkPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>계약 유형 선택 후 발주 건으로 저장</span>
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Main Responsive Grid: Left Sticky Wizard / Right Real-time Checklist */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         {/* Left Column: Diagnosis Wizard */}
-        <div className="lg:col-span-5 space-y-3.5 lg:sticky lg:top-20">
+        <div className="lg:col-span-5 space-y-3.5 lg:sticky lg:top-28">
           {/* Step 1: Contract Type */}
           <section
             aria-labelledby="wizard-step-1"
@@ -174,7 +255,11 @@ export function DiagnosisView({
                   type="text"
                   value={workTitle}
                   onChange={(e) => onChangeWorkTitle(e.target.value)}
-                  placeholder={WORK_TITLE_PLACEHOLDERS[contractType]}
+                  placeholder={
+                    contractType
+                      ? WORK_TITLE_PLACEHOLDERS[contractType]
+                      : DEFAULT_WORK_TITLE_PLACEHOLDER
+                  }
                   className="w-full min-h-[44px] pl-3.5 pr-10 py-2 text-sm rounded-xl border border-slate-300 bg-[#F8FAFC] focus:bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A] focus:border-[#1E3A8A] transition-colors"
                 />
                 {workTitle && (
@@ -262,74 +347,105 @@ export function DiagnosisView({
               })}
             </div>
           </section>
-
-          {/* Save Current Diagnosis CTA + Mobile Jump Button */}
-          <div className="rounded-2xl bg-[#1E3A8A] text-white p-4 space-y-2.5">
-            {workTitle.trim() && (
-              <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2">
-                <p className="text-[11px] text-blue-200 font-medium">
-                  작성된 작업명
-                </p>
-                <p className="text-sm font-bold text-white truncate mt-0.5">
-                  {workTitle.trim()}
-                </p>
-              </div>
-            )}
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-medium text-blue-100 tabular-nums">
-                진단 결과: 총{' '}
-                <strong className="text-white font-bold">
-                  {matchedDocs.length}종
-                </strong>{' '}
-                (필수 {mandatoryCount} · 조건부 {conditionalCount})
-              </p>
-              <span className="text-xs font-mono font-bold text-[#F59E0B] tabular-nums">
-                {progress.percentage}% 완료
-              </span>
-            </div>
-            <div className="flex flex-col sm:flex-row lg:flex-col gap-2">
-              <button
-                type="button"
-                onClick={scrollToResults}
-                className="lg:hidden w-full min-h-[46px] px-4 rounded-xl bg-white/15 text-white border border-white/25 text-sm font-bold hover:bg-white/20 active:scale-[0.99] transition-all flex items-center justify-center gap-1.5"
-              >
-                <span>단계별 서류 {matchedDocs.length}종 확인하기</span>
-                <ArrowDown className="w-4 h-4 shrink-0" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={onOpenSaveModal}
-                className="w-full min-h-[46px] px-4 rounded-xl bg-[#F59E0B] text-slate-950 text-sm font-bold hover:bg-amber-400 active:scale-[0.99] transition-all flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-              >
-                <BookmarkPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>내 체크리스트에 발주 건으로 저장</span>
-              </button>
-            </div>
-          </div>
         </div>
 
-        {/* Right Column: Progress & 3-Stage Checklist */}
+        {/* Right Column: Empty Prompt or Real-time 3-Stage Checklist */}
         <div
           id="diagnosis-results"
-          className="lg:col-span-7 space-y-5 scroll-mt-16"
+          className="lg:col-span-7 space-y-5 scroll-mt-28"
         >
-          <ChecklistProgressCard
-            progress={progress}
-            title={
-              workTitle.trim()
-                ? `${workTitle.trim()} 준비 진행률`
-                : '진단 서류 준비 진행률'
-            }
-            subtitle="각 서류를 누르면 법적 근거와 3줄 검토 포인트가 열립니다."
-            onResetChecks={onResetChecks}
-          />
+          {hasContractSelected ? (
+            <>
+              <ChecklistProgressCard
+                progress={progress}
+                title={
+                  workTitle.trim()
+                    ? `${workTitle.trim()} 준비 진행률`
+                    : '진단 서류 준비 진행률'
+                }
+                subtitle="각 서류를 누르면 법적 근거와 3줄 검토 포인트가 열립니다."
+                onResetChecks={onResetChecks}
+              />
 
-          <ChecklistStageGroup
-            matchedDocs={matchedDocs}
-            checkedDocIds={checkedDocIds}
-            onToggleCheck={onToggleCheck}
-            onOpenDetail={onOpenDetail}
-          />
+              <ChecklistStageGroup
+                matchedDocs={matchedDocs}
+                checkedDocIds={checkedDocIds}
+                onToggleCheck={onToggleCheck}
+                onOpenDetail={onOpenDetail}
+              />
+            </>
+          ) : (
+            <section
+              aria-label="진단 시작 안내"
+              className="rounded-2xl bg-white border border-slate-200 p-6 sm:p-8"
+            >
+              <div className="flex flex-col items-start gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-[#EFF6FF] border border-blue-100 text-[#1E3A8A] flex items-center justify-center shrink-0">
+                  <ClipboardList className="w-6 h-6" aria-hidden="true" />
+                </div>
+
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                    계약 유형을 선택해 서류 진단을 시작하세요
+                  </h2>
+                  <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                    좌측에서 발주 대상의 계약 유형과 현장 위험 작업을 선택하면{' '}
+                    <strong className="font-semibold text-slate-800">
+                      계약 전 · 착공 전 · 작업 중
+                    </strong>{' '}
+                    단계별 필수 안전보건 서류가 즉시 도출됩니다.
+                  </p>
+                </div>
+
+                {hazards.length > 0 && (
+                  <div className="w-full rounded-xl bg-[#FFFBEB] border border-amber-200 px-4 py-3 text-xs text-amber-950 leading-relaxed">
+                    <span className="font-bold">선택된 위험 작업:</span>{' '}
+                    {hazards.map(getHazardLabel).join(' · ')} — 좌측{' '}
+                    <strong className="font-bold">01. 계약 유형</strong>을 선택하면
+                    해당 위험 작업 서류가 함께 도출됩니다.
+                  </div>
+                )}
+
+                <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                  <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3.5">
+                    <span className="block font-mono text-[11px] font-bold text-[#1E3A8A]">
+                      STEP 01
+                    </span>
+                    <p className="text-xs sm:text-[13px] font-bold text-slate-900 mt-1">
+                      계약 유형 선택
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                      단순 용역 · 일반 도급 · 건설공사 중 해당 항목 선택
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3.5">
+                    <span className="block font-mono text-[11px] font-bold text-[#1E3A8A]">
+                      STEP 02
+                    </span>
+                    <p className="text-xs sm:text-[13px] font-bold text-slate-900 mt-1">
+                      위험 작업 체크
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                      화기·전기·밀폐·고소·잠수 작업 포함 시 복수 선택
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3.5">
+                    <span className="block font-mono text-[11px] font-bold text-[#1E3A8A]">
+                      STEP 03
+                    </span>
+                    <p className="text-xs sm:text-[13px] font-bold text-slate-900 mt-1">
+                      서류 확인·저장
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                      단계별 필수 서류 점검 후 내 체크리스트에 보관
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
         </div>
       </div>
     </div>

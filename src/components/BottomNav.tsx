@@ -22,7 +22,7 @@ const MOBILE_TABS: {
 }[] = [
   { id: 'diagnosis', label: '홈/진단', Icon: ClipboardCheck },
   { id: 'my_checklists', label: '체크리스트', Icon: ClipboardList },
-  { id: 'all_docs', label: '전체 서류', Icon: BookOpen },
+  { id: 'all_docs', label: '발주 서류', Icon: BookOpen },
   { id: 'forms', label: '양식 다운', Icon: FileDown },
   { id: 'iso45001', label: '법령·사규', Icon: ShieldCheck },
   { id: 'emergency_faq', label: '비상/FAQ', Icon: PhoneCall },

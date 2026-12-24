@@ -50,6 +50,7 @@ import {
   searchAndFilterDocuments,
   toggleHazardSelection,
 } from './safetyLogic';
+import { DEFAULT_DRAFT } from './storage';
 
 test('HAZARD_OPTIONS contains exactly 6 hazard choices including diving', () => {
   assert.equal(HAZARD_OPTIONS.length, 6);
@@ -59,7 +60,9 @@ test('HAZARD_OPTIONS contains exactly 6 hazard choices including diving', () => 
   );
 });
 
-test('toggleHazardSelection enforces mutual exclusivity with none', () => {
+test('toggleHazardSelection enforces mutual exclusivity with none and allows returning to empty unselected state', () => {
+  assert.deepEqual(toggleHazardSelection([], 'none'), ['none']);
+  assert.deepEqual(toggleHazardSelection(['none'], 'none'), []);
   assert.deepEqual(toggleHazardSelection(['none'], 'height'), ['height']);
   assert.deepEqual(toggleHazardSelection(['height'], 'hotwork'), [
     'height',
@@ -68,7 +71,16 @@ test('toggleHazardSelection enforces mutual exclusivity with none', () => {
   assert.deepEqual(toggleHazardSelection(['height', 'hotwork'], 'none'), [
     'none',
   ]);
-  assert.deepEqual(toggleHazardSelection(['height'], 'height'), ['none']);
+  assert.deepEqual(toggleHazardSelection(['height'], 'height'), []);
+});
+
+test('Initial diagnosis state defaults to unselected and filterRequiredDocuments returns empty when contractType is null', () => {
+  assert.equal(DEFAULT_DRAFT.contractType, null);
+  assert.deepEqual(DEFAULT_DRAFT.hazards, []);
+  assert.equal(DEFAULT_DRAFT.workTitle, '');
+  assert.deepEqual(DEFAULT_DRAFT.checkedDocIds, []);
+  assert.deepEqual(filterRequiredDocuments(null, []), []);
+  assert.deepEqual(filterRequiredDocuments(null, ['height', 'hotwork']), []);
 });
 
 test('filterRequiredDocuments for simple service with no hazards excludes construction and hazard-only docs', () => {
@@ -548,8 +560,8 @@ test('checklistExport builds accurate report data, sanitized PDF filename, and w
   assert.deepEqual(wrapped, ['가나다라', '마바사아', '자차']);
 });
 
-test('ISO45001_DOCUMENTS registers 11 법령, 3 사규, M-01, P-01~P-15, G-01~G-26 in order and filters by level and keyword', () => {
-  assert.equal(ISO45001_DOCUMENTS.length, 56);
+test('ISO45001_DOCUMENTS registers 21 법령, 3 사규, M-01, P-01~P-15, G-01~G-26 in order and filters by level and keyword', () => {
+  assert.equal(ISO45001_DOCUMENTS.length, 66);
 
   const laws = filterIso45001Documents(ISO45001_DOCUMENTS, {
     query: '',
@@ -572,7 +584,7 @@ test('ISO45001_DOCUMENTS registers 11 법령, 3 사규, M-01, P-01~P-15, G-01~G-
     level: 'guide',
   });
 
-  assert.equal(laws.length, 11);
+  assert.equal(laws.length, 21);
   assert.equal(regulations.length, 3);
   assert.equal(manuals.length, 1);
   assert.equal(procedures.length, 15);
@@ -592,6 +604,16 @@ test('ISO45001_DOCUMENTS registers 11 법령, 3 사규, M-01, P-01~P-15, G-01~G-
       '위험물안전관리법 시행령',
       '위험물안전관리법 시행규칙',
       '전남광주통합특별시 위험물 안전관리 조례',
+      '건설기술 진흥법',
+      '건설기술 진흥법 시행령',
+      '건설기술 진흥법 시행규칙',
+      '건설업 산업안전보건관리비 계상 및 사용기준',
+      '건설공사 안전관리 업무수행 지침',
+      '건설산업기본법',
+      '시설물의 안전 및 유지관리에 관한 특별법',
+      '건설기계관리법',
+      '전기공사업법',
+      '소방시설공사업법',
     ]
   );
 
@@ -607,6 +629,38 @@ test('ISO45001_DOCUMENTS registers 11 법령, 3 사규, M-01, P-01~P-15, G-01~G-
     level: 'law',
   });
   assert.equal(hazmatLawSearch.length, 4);
+
+  const constructionTechSearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '건설기술 진흥법',
+    level: 'law',
+  });
+  assert.equal(constructionTechSearch.length, 3);
+
+  const oshBudgetNoticeSearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '산안비',
+    level: 'law',
+  });
+  assert.equal(oshBudgetNoticeSearch.some((d) => d.id === 'law-15'), true);
+
+  const facilitySafetySearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '시설물',
+    level: 'law',
+  });
+  assert.equal(facilitySafetySearch.some((d) => d.id === 'law-18'), true);
+
+  const electricalFireSearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '전기공사업법',
+    level: 'law',
+  });
+  assert.equal(electricalFireSearch.length, 1);
+  assert.equal(electricalFireSearch[0].id, 'law-20');
+
+  const fireFacilitySearch = filterIso45001Documents(ISO45001_DOCUMENTS, {
+    query: '소방시설공사업법',
+    level: 'law',
+  });
+  assert.equal(fireFacilitySearch.length, 1);
+  assert.equal(fireFacilitySearch[0].id, 'law-21');
 
   assert.deepEqual(
     regulations.map((d) => d.docCode),
@@ -819,17 +873,42 @@ test('fileDownload selects mobile-safe download strategies, encodes base64 clean
   const encoded = uint8ArrayToBase64(sampleBytes);
   assert.equal(Buffer.from(encoded, 'base64').toString('utf8'), '%PDF-1.7 여수엑스포관리');
 
-  // Every form, law, regulation & ISO 45001 PDF must exist in public/ and start with %PDF-
+  // Every form, law, regulation & ISO 45001 local PDF must exist in public/ and start with %PDF-
   const allPdfs = [
     ...FORM_TEMPLATES.map((f) => ({ id: f.id, url: f.fileUrl })),
-    ...ISO45001_DOCUMENTS.map((d) => ({ id: d.id, url: d.fileUrl })),
+    ...ISO45001_DOCUMENTS.filter(
+      (d): d is typeof d & { fileUrl: string } => Boolean(d.fileUrl)
+    ).map((d) => ({ id: d.id, url: d.fileUrl })),
   ];
-  assert.equal(allPdfs.length, 71);
+  assert.equal(allPdfs.length, 60);
   for (const item of allPdfs) {
     const diskPath = `public${item.url}`;
     assert.equal(fs.existsSync(diskPath), true, `Missing PDF on disk: ${diskPath}`);
     const head = fs.readFileSync(diskPath).subarray(0, 5).toString('ascii');
     assert.equal(head, '%PDF-', `Invalid PDF header for ${item.id}: ${head}`);
+  }
+
+  // Ensure all 11 retired law & ordinance PDFs were removed from disk
+  const retiredLawPdfs = [
+    '______________________17907___20220127__8ed1f642.pdf',
+    '____________________________35805___20251001__8a3341ab.pdf',
+    '_____________21534___20261208__f7550e0b.pdf',
+    '___________________36905___20261208__46c95374.pdf',
+    '______________________00490___20261208__195b2cbb.pdf',
+    '_________________________00450___20260302__fc112104.pdf',
+    '___________________________2026-73___20261104__be50993f.pdf',
+    '______________20231___20250807__cfa4e0b9.pdf',
+    '____________________36432___20260701__c15f1eea.pdf',
+    '_______________________00628___20260701__3d08c049.pdf',
+    '____________________________________229___20260701___1__604867a2.pdf',
+  ];
+  for (const filename of retiredLawPdfs) {
+    const retiredPath = `public/assets/aistudio/${filename}`;
+    assert.equal(
+      fs.existsSync(retiredPath),
+      false,
+      `Retired law PDF should have been deleted: ${retiredPath}`
+    );
   }
 });
 
