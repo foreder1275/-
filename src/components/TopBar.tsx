@@ -1,10 +1,14 @@
 import { LogOut, ShieldCheck } from 'lucide-react';
 import type { UserRole } from '../types/auth';
 import type { TabId } from '../types/safety';
+import type { GlobalSearchResult } from '../utils/globalSearch';
+import { HeaderQuickSearch } from './HeaderQuickSearch';
+import { HeaderWeatherSummary } from './HeaderWeatherSummary';
 
 interface TopBarProps {
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
+  onSelectSearchResult: (result: GlobalSearchResult) => void;
   savedCount: number;
   isAdmin: boolean;
   pendingUsersCount: number;
@@ -14,7 +18,7 @@ interface TopBarProps {
 }
 
 const BASE_NAV_ITEMS: { id: TabId; label: string; compactLabel?: string }[] = [
-  { id: 'diagnosis', label: '맞춤 진단' },
+  { id: 'diagnosis', label: '서류 진단' },
   { id: 'my_checklists', label: '내 체크리스트' },
   { id: 'all_docs', label: '발주 관련 서류' },
   { id: 'forms', label: '양식 다운로드' },
@@ -31,6 +35,7 @@ const BASE_NAV_ITEMS: { id: TabId; label: string; compactLabel?: string }[] = [
 export function TopBar({
   activeTab,
   onSelectTab,
+  onSelectSearchResult,
   savedCount,
   isAdmin,
   pendingUsersCount,
@@ -44,9 +49,9 @@ export function TopBar({
 
   return (
     <header className="sticky top-0 z-30 shadow-xs pt-safe bg-white print:hidden">
-      {/* Row 1 (Top): Company Logo + Account / Sign Out */}
+      {/* Row 1 (Top): Company Logo + Global Quick Search + Live Yeosu Weather + Account / Sign Out */}
       <div className="bg-white border-b border-slate-200">
-        <div className="max-w-6xl mx-auto px-4 lg:px-6 h-11 sm:h-12 flex items-center justify-between gap-3">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 lg:px-6 h-12 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4">
           <button
             type="button"
             onClick={() => onSelectTab('diagnosis')}
@@ -60,6 +65,13 @@ export function TopBar({
               className="h-6 sm:h-7 w-auto object-contain block"
             />
           </button>
+
+          <div className="flex-1 flex items-center justify-end md:justify-center gap-1.5 sm:gap-2.5 lg:gap-3 min-w-0">
+            <HeaderQuickSearch onSelectResult={onSelectSearchResult} />
+            <HeaderWeatherSummary
+              onOpenWeatherTab={() => onSelectTab('safety_intel')}
+            />
+          </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {isAdmin && (
@@ -118,7 +130,7 @@ export function TopBar({
             onClick={() => onSelectTab('diagnosis')}
             className="font-bold tracking-tight text-[13px] sm:text-[14px] lg:text-[14px] xl:text-[15px] text-white whitespace-nowrap shrink-0 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
-            안전보건 서류 진단 매뉴얼
+            안전보건 통합관리시스템
           </button>
 
           <span

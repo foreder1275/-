@@ -256,7 +256,7 @@ export function AuthGate() {
               />
             </span>
             <span className="font-bold tracking-tight text-[13px] sm:text-base text-white whitespace-nowrap truncate">
-              안전보건 서류 진단 매뉴얼
+              안전보건 통합관리시스템
             </span>
           </div>
           <span className="text-[11px] font-mono font-semibold text-blue-100 bg-blue-900/60 border border-blue-700/60 px-2 py-0.5 rounded shrink-0">
@@ -276,10 +276,10 @@ export function AuthGate() {
                   여수엑스포관리(주) 임직원 전용 플랫폼
                 </p>
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug">
-                  안전보건 서류 진단 매뉴얼
+                  안전보건 통합관리시스템
                 </h1>
                 <p className="text-xs sm:text-sm text-blue-100/90 mt-1.5 leading-relaxed">
-                  도급·용역·공사 발주 서류 진단, 안전문서 생성, 발주 체크리스트 관리를 앱 내에서 바로 로그인해 이용하세요.
+                  서류 진단, 안전문서 생성, 법령·사규·경영시스템, 기상·안전정보 및 비상 대응 체계를 한곳에서 이용하세요.
                 </p>
               </div>
 

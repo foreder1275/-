@@ -94,6 +94,9 @@ export async function updateFirestoreSafetyDoc(
       assessmentMode: payload.assessmentMode,
       title: payload.title,
       guidelineReference: payload.guidelineReference,
+      department: payload.department,
+      assessorName: payload.assessorName,
+      inspectionTarget: payload.inspectionTarget,
       industry: payload.industry,
       taskName: payload.taskName,
       location: payload.location,
@@ -107,11 +110,13 @@ export async function updateFirestoreSafetyDoc(
       photoFindings: payload.photoFindings,
       riskRows: payload.riskRows,
       tbmHazards: payload.tbmHazards,
+      tbmEducationItems: payload.tbmEducationItems,
       safetyRules: payload.safetyRules,
       ppeItems: payload.ppeItems,
       qaItems: payload.qaItems,
       attendees: payload.attendees,
       checklistRows: payload.checklistRows,
+      ptwData: payload.ptwData,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

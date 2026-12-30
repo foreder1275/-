@@ -11,6 +11,7 @@ import { FormsDownloadView } from './components/FormsDownloadView';
 import { Iso45001View } from './components/Iso45001View';
 import { MyChecklistsView } from './components/MyChecklistsView';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { PdfPreviewModal } from './components/PdfPreviewModal';
 import { SafetyDocGeneratorView } from './components/SafetyDocGeneratorView';
 import { SafetyIntelView } from './components/SafetyIntelView';
 import { SaveProjectModal } from './components/SaveProjectModal';
@@ -56,6 +57,10 @@ import {
   shouldConfirmAppExit,
   type NavSnapshot,
 } from './utils/backNavigation';
+import type {
+  GlobalSearchResult,
+  QuickPdfTarget,
+} from './utils/globalSearch';
 import {
   calculateChecklistProgress,
   createOrderChecklist,
@@ -134,6 +139,8 @@ export default function App() {
     Record<string, DocumentVerificationResult>
   >(() => loadVerificationRecords());
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+  const [quickPdfPreview, setQuickPdfPreview] =
+    useState<QuickPdfTarget | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Debounce timers for Firestore memo updates
@@ -395,7 +402,7 @@ export default function App() {
       if (activeTab !== 'diagnosis') {
         navigateWithHistory('diagnosis', null);
       }
-      setToastMessage('먼저 맞춤진단에서 계약 유형을 선택해 주세요.');
+      setToastMessage('먼저 서류 진단에서 계약 유형을 선택해 주세요.');
       return;
     }
     setIsSaveModalOpen(true);
@@ -730,6 +737,24 @@ export default function App() {
     return (docId: string) => handleToggleSavedDocCheck(checklistId, docId);
   }, [activeVerifyTarget, handleToggleSavedDocCheck]);
 
+  const handleSelectSearchResult = useCallback(
+    (result: GlobalSearchResult) => {
+      if (result.safetyDoc) {
+        setActiveDetail({
+          document: result.safetyDoc,
+          context: null,
+        });
+        return;
+      }
+      if (result.pdfPreview) {
+        setQuickPdfPreview(result.pdfPreview);
+        return;
+      }
+      handleSelectTab(result.tabId);
+    },
+    [handleSelectTab]
+  );
+
   // Gate entire application until signed in AND approved by an administrator
   if (gateState !== 'approved' || !profile) {
     return <AuthGate />;
@@ -740,6 +765,7 @@ export default function App() {
       <TopBar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
+        onSelectSearchResult={handleSelectSearchResult}
         savedCount={savedChecklists.length}
         isAdmin={isAdmin}
         pendingUsersCount={pendingUsersCount}
@@ -864,7 +890,7 @@ export default function App() {
         <div className="max-w-6xl mx-auto px-4 lg:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-xs text-slate-500">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-slate-700">
-              여수엑스포관리(주) 안전보건 서류 진단 매뉴얼
+              여수엑스포관리(주) 안전보건 통합관리시스템
             </span>
             <span
               data-testid="app-version"
@@ -946,6 +972,21 @@ export default function App() {
         onClose={() => setIsSaveModalOpen(false)}
         onSave={handleSaveProject}
       />
+
+      {/* Quick PDF Preview Modal opened from Header Unified Search */}
+      {quickPdfPreview && (
+        <PdfPreviewModal
+          form={{
+            title: quickPdfPreview.title,
+            fileType: 'PDF',
+            pageCount: quickPdfPreview.pageCount,
+            fileUrl: quickPdfPreview.fileUrl,
+            downloadFileName: quickPdfPreview.downloadFileName,
+          }}
+          stageLabel={quickPdfPreview.subtitle || '통합 검색 미리보기'}
+          onClose={() => setQuickPdfPreview(null)}
+        />
+      )}
 
       {/* Subtle Toast Feedback */}
       {toastMessage && (

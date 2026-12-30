@@ -34,6 +34,8 @@ export interface YeosuWeatherSnapshot {
 
 export interface KoshaAccidentCase {
   id: string;
+  boardNo: string;
+  attachmentCount: number;
   title: string;
   industry: string;
   publishedDate: string;
@@ -41,6 +43,24 @@ export interface KoshaAccidentCase {
   cause: string;
   prevention: string;
   detailUrl: string | null;
+}
+
+export interface KoshaAccidentAttachment {
+  id: string;
+  boardNo: string;
+  fileName: string;
+  fileUrl: string | null;
+  fileExtension: string;
+}
+
+export interface KoshaAccidentAttachmentsResponse {
+  configured: boolean;
+  requiredEnvVar: 'KOSHA_ATTACHMENTS_API_KEY' | 'DATA_GO_KR_API_KEY';
+  sourceName: string;
+  boardNo: string;
+  totalCount: number;
+  items: KoshaAccidentAttachment[];
+  notice?: string;
 }
 
 export interface KoshaAccidentsResponse {
@@ -80,17 +100,19 @@ export interface KosisStatsResponse {
 
 export interface KoshaLawSearchItem {
   id: string;
+  guideNo: string;
   category: string;
   title: string;
   lawName: string;
   articleTitle: string;
+  publishedDate: string;
   snippet: string;
   detailUrl: string | null;
 }
 
 export interface KoshaLawSearchResponse {
   configured: boolean;
-  requiredEnvVar: 'DATA_GO_KR_API_KEY';
+  requiredEnvVar: 'KOSHA_GUIDE_API_KEY' | 'DATA_GO_KR_API_KEY';
   sourceName: string;
   portalUrl: string;
   query: string;
@@ -99,5 +121,33 @@ export interface KoshaLawSearchResponse {
   numOfRows: number;
   totalCount: number;
   items: KoshaLawSearchItem[];
+  notice?: string;
+}
+
+export interface KoshaSmartSearchItem {
+  id: string;
+  categoryCode: string;
+  categoryLabel: string;
+  title: string;
+  content: string;
+  keyword: string;
+  mediaStyle: string;
+  fileUrl: string | null;
+  score: number | null;
+}
+
+export interface KoshaSmartSearchResponse {
+  configured: boolean;
+  requiredEnvVar: 'KOSHA_SMART_LAW_API_KEY' | 'DATA_GO_KR_API_KEY';
+  sourceName: string;
+  portalUrl: string;
+  query: string;
+  category: string;
+  pageNo: number;
+  numOfRows: number;
+  totalCount: number;
+  categoryCounts: Record<string, number>;
+  associatedWords: string[];
+  items: KoshaSmartSearchItem[];
   notice?: string;
 }

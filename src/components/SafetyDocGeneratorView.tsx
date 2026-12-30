@@ -8,6 +8,7 @@ import {
   Check,
   ClipboardCheck,
   Eye,
+  FileCheck2,
   FileDown,
   FilePlus2,
   FileSpreadsheet,
@@ -29,9 +30,10 @@ import type {
   GeneratedDocType,
   GeneratedSafetyDocument,
   HazardPhotoAttachment,
+  PtwPermitDoc,
+  PtwPermitType,
   RiskAssessmentDoc,
   RiskAssessmentMode,
-  RiskScoreValue,
   SafetyChecklistDoc,
   SafetyDocInput,
   SavedSafetyDocumentRecord,
@@ -43,10 +45,21 @@ import {
   type ApprovalLineType,
 } from '../utils/approvalLine';
 import { attachmentsToPhotoPayloads } from '../utils/hazardPhotoUtils';
+import {
+  createDefaultPtwPermitData,
+  getPtwPermitMeta,
+  OFFICIAL_PTW_FORM_PDF_URL,
+  OFFICIAL_TBM_FORM_PDF_URL,
+  PTW_PERMIT_OPTIONS,
+} from '../utils/ptwTemplates';
+import {
+  createBlankRiskAssessmentDoc,
+  OFFICIAL_RISK_ASSESSMENT_PDF_URL,
+} from '../utils/riskAssessmentTemplates';
 import { exportGeneratedSafetyDocToPdf } from '../utils/safetyDocExport';
 import {
   AI_DRAFT_DISCLAIMER,
-  calculateRiskLevel,
+  createDefaultAttendeeRows,
   DOC_TYPE_OPTIONS,
   getDocTypeLabel,
   getTodayDateString,
@@ -56,8 +69,12 @@ import {
 } from '../utils/safetyDocGenHelpers';
 import { ApprovalLineSelector } from './ApprovalLineSelector';
 import { HazardPhotoUploader } from './HazardPhotoUploader';
+import { PdfPreviewModal } from './PdfPreviewModal';
+import { PtwPermitEditor } from './PtwPermitEditor';
+import { RiskAssessmentOfficialEditor } from './RiskAssessmentOfficialEditor';
 import { SafetyDocPrintPreview } from './SafetyDocPrintPreview';
 import { SavedSafetyDocsList } from './SavedSafetyDocsList';
+import { TbmOfficialEditor } from './TbmOfficialEditor';
 
 interface SafetyDocGeneratorViewProps {
   savedDocs: SavedSafetyDocumentRecord[];
@@ -75,17 +92,6 @@ type WizardStep = 1 | 2 | 3;
 type ResultMode = 'edit' | 'preview';
 type ViewSection = 'create' | 'saved';
 
-function getGradeBadgeClass(grade: '상' | '중' | '하'): string {
-  switch (grade) {
-    case '상':
-      return 'bg-red-100 text-red-800 border-red-200';
-    case '중':
-      return 'bg-amber-100 text-amber-900 border-amber-200';
-    case '하':
-      return 'bg-emerald-100 text-emerald-800 border-emerald-200';
-  }
-}
-
 export function SafetyDocGeneratorView({
   savedDocs,
   onSaveDoc,
@@ -101,6 +107,8 @@ export function SafetyDocGeneratorView({
   const [formInput, setFormInput] = useState<SafetyDocInput>({
     docType: 'risk_assessment',
     assessmentMode: 'manual',
+    ptwType: 'general',
+    department: '시설안전부',
     industry: '',
     taskName: '',
     location: '',
@@ -122,11 +130,24 @@ export function SafetyDocGeneratorView({
   const [isGenerating, setIsGenerating] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [officialPdfPreview, setOfficialPdfPreview] = useState<
+    'risk' | 'tbm' | 'ptw' | null
+  >(null);
 
   const openSavedRecordInEditor = (record: SavedSafetyDocumentRecord) => {
     setFormInput({
       docType: record.docType,
       assessmentMode: record.assessmentMode,
+      ptwType:
+        record.document.docType === 'ptw_permit'
+          ? record.document.ptw.permitType
+          : 'general',
+      department:
+        record.document.docType === 'tbm_log'
+          ? record.document.department ?? record.document.meta.department ?? '시설안전부'
+          : record.document.docType === 'ptw_permit'
+            ? record.document.ptw.applicantDept || '시설안전부'
+            : record.document.meta.department ?? '시설안전부',
       industry: record.industry,
       taskName: record.taskName,
       location: record.location,
@@ -179,11 +200,18 @@ export function SafetyDocGeneratorView({
     setErrorMessage(null);
   };
 
+  const handleSelectPtwType = (ptwType: PtwPermitType) => {
+    setFormInput((prev) => ({ ...prev, ptwType }));
+    setErrorMessage(null);
+  };
+
   const handleApplyQuickPreset = (presetId: string) => {
     const preset = QUICK_SAMPLE_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     setFormInput((prev) => ({
       ...prev,
+      department: preset.department,
+      ptwType: preset.ptwType,
       industry: preset.industry,
       taskName: preset.taskName,
       location: preset.location,
@@ -191,6 +219,112 @@ export function SafetyDocGeneratorView({
       workerCount: preset.workerCount,
     }));
     setErrorMessage(null);
+  };
+
+  const handleStartBlankOfficialForm = () => {
+    const dept = formInput.department?.trim() || '시설안전부';
+    const baseMeta = {
+      department: dept,
+      industry: formInput.industry.trim() || '시설유지보수·관리',
+      taskName: formInput.taskName.trim() || '현장 작업',
+      location: formInput.location.trim() || '여수세계박람회장',
+      equipmentAndMaterials:
+        formInput.equipmentAndMaterials.trim() || '일반 공구 및 보호구',
+      workerCount: formInput.workerCount || 4,
+      date: formInput.date || getTodayDateString(),
+    };
+
+    if (formInput.docType === 'risk_assessment') {
+      const blankRisk = createBlankRiskAssessmentDoc(
+        {
+          ...formInput,
+          department: dept,
+          industry: baseMeta.industry,
+          taskName: baseMeta.taskName,
+          location: baseMeta.location,
+          equipmentAndMaterials: baseMeta.equipmentAndMaterials,
+          workerCount: baseMeta.workerCount,
+          date: baseMeta.date,
+        },
+        {
+          approvalLine,
+          disclaimer: AI_DRAFT_DISCLAIMER,
+        }
+      );
+      setGeneratedDoc(blankRisk);
+    } else if (formInput.docType === 'tbm_log') {
+      const blankTbm: TbmLogDoc = {
+        docType: 'tbm_log',
+        title: '작업 전 안전점검회의(TBM) 일지',
+        department: dept,
+        meta: baseMeta,
+        workSummary: '',
+        hazards: [
+          {
+            id: 'tbm-h-1',
+            hazard: '',
+            countermeasure: '',
+            checker: '작업책임자',
+          },
+          {
+            id: 'tbm-h-2',
+            hazard: '',
+            countermeasure: '',
+            checker: '관리감독자',
+          },
+        ],
+        educationItems: [
+          {
+            id: 'tbm-edu-1',
+            category: '필수 안전수칙',
+            content: '',
+            remark: '전원 복창',
+          },
+          {
+            id: 'tbm-edu-2',
+            category: '개인보호구 착용',
+            content: '',
+            remark: '착용 확인',
+          },
+        ],
+        safetyRules: [],
+        ppeItems: [],
+        qaItems: [],
+        attendees: createDefaultAttendeeRows(baseMeta.workerCount),
+        approvalLine: 'two_step',
+        disclaimer: AI_DRAFT_DISCLAIMER,
+      };
+      setGeneratedDoc(blankTbm);
+    } else if (formInput.docType === 'ptw_permit') {
+      const ptwType = formInput.ptwType ?? 'general';
+      const ptw = createDefaultPtwPermitData({
+        ptwType,
+        department: dept,
+        taskName: baseMeta.taskName,
+        location: baseMeta.location,
+        equipmentAndMaterials: baseMeta.equipmentAndMaterials,
+        date: baseMeta.date,
+      });
+      const ptwMeta = getPtwPermitMeta(ptwType);
+      const blankPtw: PtwPermitDoc = {
+        docType: 'ptw_permit',
+        title: `${ptwMeta.formTitle} — ${baseMeta.taskName}`,
+        meta: baseMeta,
+        ptw,
+        approvalLine: 'two_step',
+        disclaimer: AI_DRAFT_DISCLAIMER,
+      };
+      setGeneratedDoc(blankPtw);
+    } else {
+      return;
+    }
+
+    setActiveSavedDocId(null);
+    setHasUnsavedChanges(true);
+    setErrorMessage(null);
+    setResultMode('edit');
+    setStep(3);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleGenerate = async () => {
@@ -350,6 +484,14 @@ export function SafetyDocGeneratorView({
     setHasUnsavedChanges(true);
   };
 
+  // Updaters for PTW Permit
+  const updatePtwDoc = (updater: (doc: PtwPermitDoc) => PtwPermitDoc) => {
+    setGeneratedDoc((prev) =>
+      prev && prev.docType === 'ptw_permit' ? updater(prev) : prev
+    );
+    setHasUnsavedChanges(true);
+  };
+
   const selectedTypeMeta = DOC_TYPE_OPTIONS.find(
     (opt) => opt.id === formInput.docType
   );
@@ -362,14 +504,14 @@ export function SafetyDocGeneratorView({
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-3.5">
           <div>
             <p className="text-xs font-semibold text-[#1E3A8A] mb-1">
-              현장 안전서류 AI 자동 작성 · 개인 보관함
+              현장 안전서류 AI 자동 작성 · 회사 공식 양식 적용
             </p>
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
               안전문서 생성
             </h1>
             <p className="text-sm text-slate-600 mt-1">
-              위험성평가표(3×3)·TBM 일지·안전점검표 초안을 작성해 내 계정에 저장하고
-              언제든 다시 열어 수정·PDF 저장할 수 있습니다.
+              위험성평가표(&lt;붙임 1~3&gt;)·TBM 활동일지(&lt;첨부1&gt;)·안전작업허가서(&lt;첨부 2~7&gt;)·안전점검표를
+              작성해 저장·인쇄·PDF 출력할 수 있습니다.
             </p>
           </div>
 
@@ -481,7 +623,7 @@ export function SafetyDocGeneratorView({
         {/* ===================== STEP 1: DOCUMENT TYPE ===================== */}
         {viewSection === 'create' && step === 1 && (
           <section className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {DOC_TYPE_OPTIONS.map((option) => {
                 const isSelected = formInput.docType === option.id;
                 const Icon =
@@ -489,7 +631,9 @@ export function SafetyDocGeneratorView({
                     ? ShieldAlert
                     : option.id === 'tbm_log'
                       ? ClipboardCheck
-                      : FileSpreadsheet;
+                      : option.id === 'ptw_permit'
+                        ? FileCheck2
+                        : FileSpreadsheet;
                 return (
                   <button
                     key={option.id}
@@ -550,18 +694,51 @@ export function SafetyDocGeneratorView({
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
-              {formInput.docType === 'risk_assessment' && (
+              {formInput.docType === 'tbm_log' && (
                 <button
                   type="button"
-                  onClick={() => {
-                    handleSelectAssessmentMode('photo');
-                    setStep(2);
-                  }}
-                  className="min-h-[52px] px-6 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 border-2 border-[#1E3A8A]/25 text-[#1E3A8A] text-sm sm:text-base font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                  onClick={() => setOfficialPdfPreview('tbm')}
+                  className="min-h-[52px] px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
                 >
-                  <Camera className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  <span>현장 위험 사진 찍고 바로 평가</span>
+                  <FileText className="w-4 h-4 shrink-0 text-[#1E3A8A]" aria-hidden="true" />
+                  <span>&lt;첨부1&gt; TBM 원본 양식 보기</span>
                 </button>
+              )}
+              {formInput.docType === 'ptw_permit' && (
+                <button
+                  type="button"
+                  onClick={() => setOfficialPdfPreview('ptw')}
+                  className="min-h-[52px] px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <FileText className="w-4 h-4 shrink-0 text-rose-700" aria-hidden="true" />
+                  <span>&lt;첨부 2~7&gt; 허가서 원본 양식 보기</span>
+                </button>
+              )}
+              {formInput.docType === 'risk_assessment' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setOfficialPdfPreview('risk')}
+                    className="min-h-[52px] px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <FileText
+                      className="w-4 h-4 shrink-0 text-[#1E3A8A]"
+                      aria-hidden="true"
+                    />
+                    <span>&lt;붙임 1~3&gt; 위험성평가 원본 양식 보기</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleSelectAssessmentMode('photo');
+                      setStep(2);
+                    }}
+                    className="min-h-[52px] px-6 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 border-2 border-[#1E3A8A]/25 text-[#1E3A8A] text-sm sm:text-base font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Camera className="w-5 h-5 shrink-0" aria-hidden="true" />
+                    <span>현장 위험 사진 찍고 바로 평가</span>
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -585,9 +762,23 @@ export function SafetyDocGeneratorView({
         {/* ===================== STEP 2: FIELD WORK INPUTS ===================== */}
         {viewSection === 'create' && step === 2 && (
           <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-6 space-y-5">
-            {/* Risk Assessment Mode Switcher (Text Input vs Site Hazard Photo Capture) */}
+            {/* Risk Assessment Official Notice & Mode Switcher */}
             {formInput.docType === 'risk_assessment' && (
-              <div className="space-y-2 pb-4 border-b border-slate-100">
+              <div className="space-y-3 pb-4 border-b border-slate-100">
+                <div className="rounded-xl bg-[#EFF6FF] border border-blue-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[#1E3A8A]">
+                    &lt;붙임 1~3&gt; 위험성평가 공식 3종 양식(순회점검 조사표 · 실시 보고서 · 감소대책 실행 보고서)이 자동 적용됩니다.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setOfficialPdfPreview('risk')}
+                    className="min-h-[34px] px-3 rounded-lg bg-white hover:bg-blue-50 border border-blue-300 text-[#1E3A8A] text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>공식 3종 PDF 보기</span>
+                  </button>
+                </div>
+
                 <p className="text-xs font-bold text-slate-500">
                   위험성평가 실시 방식 선택
                 </p>
@@ -683,6 +874,75 @@ export function SafetyDocGeneratorView({
               </div>
             )}
 
+            {/* PTW Permit Type Selector (6 Official Forms <첨부 2~7>) */}
+            {formInput.docType === 'ptw_permit' && (
+              <div className="space-y-2.5 pb-4 border-b border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold text-rose-800">
+                      안전작업허가서 양식 선택 (공식 6종)
+                    </p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      작업 유형에 맞는 공식 허가서를 선택하면 해당 양식의 필수 안전조치 체크항목이 자동 적용됩니다.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOfficialPdfPreview('ptw')}
+                    className="min-h-[34px] px-3 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-900 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>공식 6종 PDF 보기</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {PTW_PERMIT_OPTIONS.map((opt) => {
+                    const active = (formInput.ptwType ?? 'general') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handleSelectPtwType(opt.id)}
+                        className={`p-3 rounded-xl border-2 text-left transition-all ${
+                          active
+                            ? 'bg-rose-50 border-rose-700 text-rose-950'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-rose-300'
+                        }`}
+                      >
+                        <p className="text-[11px] font-bold text-rose-700">
+                          {opt.attachmentNo}
+                        </p>
+                        <p className="text-xs sm:text-sm font-extrabold mt-0.5">
+                          {opt.formTitle}
+                        </p>
+                        <p className="text-[11px] text-slate-500 mt-1 line-clamp-2">
+                          {opt.subtitle}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Official TBM Form Quick Notice */}
+            {formInput.docType === 'tbm_log' && (
+              <div className="rounded-xl bg-[#EFF6FF] border border-blue-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-[#1E3A8A]">
+                  &lt;첨부1&gt; 작업 전 안전점검회의(TBM) 일지 개정 양식이 자동 적용됩니다.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setOfficialPdfPreview('tbm')}
+                  className="min-h-[34px] px-3 rounded-lg bg-white hover:bg-blue-50 border border-blue-300 text-[#1E3A8A] text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>공식 양식 PDF 보기</span>
+                </button>
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3.5 border-b border-slate-100">
               <div>
                 <p className="text-xs font-semibold text-[#1E3A8A]">
@@ -716,6 +976,31 @@ export function SafetyDocGeneratorView({
                 </div>
               )}
             </div>
+
+            {/* Department Field for TBM & PTW */}
+            {(formInput.docType === 'tbm_log' || formInput.docType === 'ptw_permit') && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="sdg-department"
+                  className="block text-sm font-bold text-slate-900"
+                >
+                  담당부서 (신청부서)
+                </label>
+                <input
+                  id="sdg-department"
+                  type="text"
+                  value={formInput.department ?? ''}
+                  onChange={(e) =>
+                    setFormInput((prev) => ({
+                      ...prev,
+                      department: e.target.value,
+                    }))
+                  }
+                  placeholder="예: 시설안전부, 사업운영부 시설관리파트"
+                  className="w-full min-h-[46px] px-3.5 py-2 text-sm rounded-xl border border-slate-300 bg-[#F8FAFC] focus:bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                />
+              </div>
+            )}
 
             {/* 1. Industry */}
             <div className="space-y-2">
@@ -936,22 +1221,25 @@ export function SafetyDocGeneratorView({
               </div>
             </div>
 
-            {/* 7. Department Approval Line Selection */}
-            <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div>
-                <p className="text-sm font-bold text-slate-900">
-                  7. 부서 결재라인 선택
-                </p>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  인쇄 미리보기와 PDF 우측 상단 결재란 구성을 부서 특성에 맞게 선택하세요.
-                </p>
+            {/* 7. Department Approval Line Selection (not used on fixed-layout PTW or <붙임 1~3> Risk forms) */}
+            {formInput.docType !== 'ptw_permit' &&
+              formInput.docType !== 'risk_assessment' && (
+              <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div>
+                  <p className="text-sm font-bold text-slate-900">
+                    7. 부서 결재라인 선택
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    인쇄 미리보기와 PDF 우측 상단 결재란 구성을 부서 특성에 맞게 선택하세요.
+                  </p>
+                </div>
+                <ApprovalLineSelector
+                  value={approvalLine}
+                  onChange={handleChangeApprovalLine}
+                  label="결재란"
+                />
               </div>
-              <ApprovalLineSelector
-                value={approvalLine}
-                onChange={handleChangeApprovalLine}
-                label="결재란"
-              />
-            </div>
+            )}
 
             {errorMessage && (
               <div
@@ -1003,31 +1291,47 @@ export function SafetyDocGeneratorView({
                 <span>이전: 문서 종류</span>
               </button>
 
-              <button
-                type="button"
-                disabled={isGenerating}
-                onClick={() => void handleGenerate()}
-                className="min-h-[52px] px-7 rounded-xl bg-[#1E3A8A] hover:bg-[#1E40AF] active:scale-[0.99] text-white text-sm sm:text-base font-bold disabled:opacity-60 inline-flex items-center justify-center gap-2 transition-all"
-              >
-                {isGenerating ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                    <span>
-                      {isPhotoRiskMode ? '사진 분석·생성 중...' : '초안 생성 중...'}
-                    </span>
-                  </>
-                ) : isPhotoRiskMode ? (
-                  <>
-                    <Camera className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>사진 분석하여 위험성평가표 생성</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>AI로 {selectedTypeMeta?.label} 초안 생성</span>
-                  </>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                {((formInput.docType === 'risk_assessment' && !isPhotoRiskMode) ||
+                  formInput.docType === 'tbm_log' ||
+                  formInput.docType === 'ptw_permit') && (
+                  <button
+                    type="button"
+                    disabled={isGenerating}
+                    onClick={handleStartBlankOfficialForm}
+                    className="min-h-[52px] px-5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-sm font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
+                  >
+                    <PenSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>빈 공식 양식 바로 작성</span>
+                  </button>
                 )}
-              </button>
+
+                <button
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() => void handleGenerate()}
+                  className="min-h-[52px] px-7 rounded-xl bg-[#1E3A8A] hover:bg-[#1E40AF] active:scale-[0.99] text-white text-sm sm:text-base font-bold disabled:opacity-60 inline-flex items-center justify-center gap-2 transition-all"
+                >
+                  {isGenerating ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <span>
+                        {isPhotoRiskMode ? '사진 분석·생성 중...' : '초안 생성 중...'}
+                      </span>
+                    </>
+                  ) : isPhotoRiskMode ? (
+                    <>
+                      <Camera className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>사진 분석하여 위험성평가표 생성</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>AI로 {selectedTypeMeta?.label} 초안 생성</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </section>
         )}
@@ -1159,31 +1463,43 @@ export function SafetyDocGeneratorView({
               </div>
 
               {/* Approval Line Live Switcher Bar + Saved Status */}
-              <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <ApprovalLineSelector
-                  value={generatedDoc.approvalLine ?? approvalLine}
-                  onChange={handleChangeApprovalLine}
-                  compact
-                  label="결재라인"
-                />
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                  {generatedDoc.docType === 'risk_assessment' &&
-                    (generatedDoc.attachedPhotos?.length ?? 0) > 0 && (
-                      <span className="text-[#1E3A8A] font-medium">
-                        현장 사진은 PDF·인쇄에 포함되며, 평가표·판독 내용은 내 계정에 안전하게 저장됩니다.
-                      </span>
-                    )}
-                  {activeSavedDocId && (
-                    <button
-                      type="button"
-                      onClick={() => setViewSection('saved')}
-                      className="text-xs font-bold text-[#1E3A8A] hover:underline whitespace-nowrap"
-                    >
-                      저장 목록 보기 ({savedDocs.length})
-                    </button>
+              {(generatedDoc.docType !== 'ptw_permit' || Boolean(activeSavedDocId)) && (
+                <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  {generatedDoc.docType === 'risk_assessment' ? (
+                    <span className="text-[11px] font-semibold text-slate-600">
+                      &lt;붙임 1~3&gt; 위험성평가 공식 양식(순회점검·실시 보고서·감소대책 실행 보고서)이 적용되었습니다.
+                    </span>
+                  ) : generatedDoc.docType !== 'ptw_permit' ? (
+                    <ApprovalLineSelector
+                      value={generatedDoc.approvalLine ?? approvalLine}
+                      onChange={handleChangeApprovalLine}
+                      compact
+                      label="결재라인"
+                    />
+                  ) : (
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      공식 허가서 하단 승인자·협조자 결재란이 자동 적용됩니다.
+                    </span>
                   )}
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                    {generatedDoc.docType === 'risk_assessment' &&
+                      (generatedDoc.attachedPhotos?.length ?? 0) > 0 && (
+                        <span className="text-[#1E3A8A] font-medium">
+                          현장 사진은 PDF·인쇄에 포함되며, 평가표·판독 내용은 내 계정에 안전하게 저장됩니다.
+                        </span>
+                      )}
+                    {activeSavedDocId && (
+                      <button
+                        type="button"
+                        onClick={() => setViewSection('saved')}
+                        className="text-xs font-bold text-[#1E3A8A] hover:underline whitespace-nowrap"
+                      >
+                        저장 목록 보기 ({savedDocs.length})
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {errorMessage && (
@@ -1232,1112 +1548,31 @@ export function SafetyDocGeneratorView({
                   />
                 </div>
 
-                {/* === RISK ASSESSMENT EDITABLE TABLE === */}
+                {/* === RISK ASSESSMENT OFFICIAL 3-FORM EDITOR (<붙임 1~3>) === */}
                 {generatedDoc.docType === 'risk_assessment' && (
-                  <div className="space-y-4">
-                    {/* Attached Site Hazard Photos (Editable Captions & Findings) */}
-                    {generatedDoc.attachedPhotos &&
-                      generatedDoc.attachedPhotos.length > 0 && (
-                        <div className="rounded-xl border border-blue-200 bg-[#EFF6FF]/60 p-3.5 sm:p-4 space-y-3">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs sm:text-sm font-bold text-[#1E3A8A] inline-flex items-center gap-1.5">
-                              <Camera className="w-4 h-4 shrink-0" aria-hidden="true" />
-                              <span>
-                                현장 위험요인 사진 대지 (
-                                {generatedDoc.attachedPhotos.length}장)
-                              </span>
-                            </p>
-                            <span className="text-[11px] text-slate-600">
-                              인쇄 미리보기 및 PDF에 함께 포함됩니다
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                            {generatedDoc.attachedPhotos.map((photo, idx) => (
-                              <div
-                                key={photo.id}
-                                className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col"
-                              >
-                                <div className="relative aspect-[16/10] bg-slate-100">
-                                  <img
-                                    src={photo.dataUrl}
-                                    alt={`현장 위험요인 사진 ${idx + 1}`}
-                                    className="w-full h-full object-cover"
-                                  />
-                                  <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-[#1E3A8A]/90 text-white text-[11px] font-bold">
-                                    사진 {idx + 1}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    aria-label={`결과에서 사진 ${idx + 1} 제거`}
-                                    onClick={() =>
-                                      updateRiskDoc((d) => ({
-                                        ...d,
-                                        attachedPhotos: (
-                                          d.attachedPhotos ?? []
-                                        ).filter((p) => p.id !== photo.id),
-                                      }))
-                                    }
-                                    className="absolute top-1.5 right-1.5 w-7 h-7 rounded-md bg-slate-900/75 hover:bg-red-600 text-white flex items-center justify-center"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                                <div className="p-2">
-                                  <textarea
-                                    rows={2}
-                                    value={photo.finding ?? photo.caption}
-                                    onChange={(e) =>
-                                      updateRiskDoc((d) => ({
-                                        ...d,
-                                        attachedPhotos: (
-                                          d.attachedPhotos ?? []
-                                        ).map((p) =>
-                                          p.id === photo.id
-                                            ? { ...p, finding: e.target.value }
-                                            : p
-                                        ),
-                                      }))
-                                    }
-                                    aria-label={`사진 ${idx + 1} 위험 관찰 소견`}
-                                    placeholder="사진에서 확인된 위험요인 소견"
-                                    className="w-full p-1.5 text-xs rounded-lg border border-slate-200 focus:border-[#1E3A8A] focus:outline-none leading-snug"
-                                  />
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-bold text-slate-700">
-                        평가 개요 ({generatedDoc.guidelineReference})
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={generatedDoc.overview}
-                        onChange={(e) =>
-                          updateRiskDoc((d) => ({
-                            ...d,
-                            overview: e.target.value,
-                          }))
-                        }
-                        className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-[#F8FAFC] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs sm:text-sm font-bold text-slate-900">
-                        유해·위험요인 평가표 ({generatedDoc.rows.length}건)
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateRiskDoc((d) => ({
-                            ...d,
-                            rows: [
-                              ...d.rows,
-                              {
-                                id: `ra-${Date.now()}`,
-                                hazardFactor: '',
-                                currentMeasure: '',
-                                frequency: 2,
-                                severity: 2,
-                                reductionMeasure: '',
-                                afterFrequency: 1,
-                                afterSeverity: 2,
-                              },
-                            ],
-                          }))
-                        }
-                        className="min-h-[38px] px-3 rounded-lg bg-[#EFF6FF] hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#1E3A8A] inline-flex items-center gap-1"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>행 추가</span>
-                      </button>
-                    </div>
-
-                    {/* Desktop Spreadsheet-Style Table */}
-                    <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-xl">
-                      <table className="w-full border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-[#1E3A8A] text-white">
-                            <th className="px-2 py-2.5 text-center w-9">No</th>
-                            <th className="px-2.5 py-2.5 text-left min-w-[180px]">
-                              유해·위험요인
-                            </th>
-                            <th className="px-2.5 py-2.5 text-left min-w-[150px]">
-                              현재 안전조치
-                            </th>
-                            <th className="px-1.5 py-2.5 text-center w-14">
-                              빈도
-                            </th>
-                            <th className="px-1.5 py-2.5 text-center w-14">
-                              강도
-                            </th>
-                            <th className="px-1.5 py-2.5 text-center w-20 whitespace-nowrap">
-                              위험성(3×3)
-                            </th>
-                            <th className="px-2.5 py-2.5 text-left min-w-[200px]">
-                              감소대책
-                            </th>
-                            <th className="px-1.5 py-2.5 text-center w-28 whitespace-nowrap">
-                              개선 후 위험성
-                            </th>
-                            <th className="px-1.5 py-2.5 text-center w-10">
-                              삭제
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200">
-                          {generatedDoc.rows.map((row, idx) => {
-                            const before = calculateRiskLevel(
-                              row.frequency,
-                              row.severity
-                            );
-                            const after = calculateRiskLevel(
-                              row.afterFrequency,
-                              row.afterSeverity
-                            );
-                            return (
-                              <tr key={row.id} className="align-top bg-white">
-                                <td className="px-2 py-2.5 text-center font-mono font-bold text-slate-500 tabular-nums">
-                                  {idx + 1}
-                                </td>
-                                <td className="p-1.5">
-                                  <textarea
-                                    rows={3}
-                                    value={row.hazardFactor}
-                                    onChange={(e) =>
-                                      updateRiskDoc((d) => ({
-                                        ...d,
-                                        rows: d.rows.map((r) =>
-                                          r.id === row.id
-                                            ? {
-                                                ...r,
-                                                hazardFactor: e.target.value,
-                                              }
-                                            : r
-                                        ),
-                                      }))
-                                    }
-                                    className="w-full p-2 text-xs rounded-lg border border-slate-200 focus:border-[#1E3A8A] focus:outline-none leading-relaxed"
-                                  />
-                                </td>
-                                <td className="p-1.5">
-                                  <textarea
-                                    rows={3}
-                                    value={row.currentMeasure}
-                                    onChange={(e) =>
-                                      updateRiskDoc((d) => ({
-                                        ...d,
-                                        rows: d.rows.map((r) =>
-                                          r.id === row.id
-                                            ? {
-                                                ...r,
-                                                currentMeasure: e.target.value,
-                                              }
-                                            : r
-                                        ),
-                                      }))
-                                    }
-                                    className="w-full p-2 text-xs rounded-lg border border-slate-200 focus:border-[#1E3A8A] focus:outline-none leading-relaxed"
-                                  />
-                                </td>
-                                <td className="p-1.5 text-center">
-                                  <select
-                                    aria-label={`${idx + 1}번 빈도`}
-                                    value={row.frequency}
-                                    onChange={(e) =>
-                                      updateRiskDoc((d) => ({
-                                        ...d,
-                                        rows: d.rows.map((r) =>
-                                          r.id === row.id
-                                            ? {
-                                                ...r,
-                                                frequency: Number(
-                                                  e.target.value
-                                                ) as RiskScoreValue,
-                                              }
-                                            : r
-                                        ),
-                                      }))
-                                    }
-                                    className="w-12 h-9 rounded-lg border border-slate-300 font-mono font-bold text-center bg-white"
-                                  >
-                                    <option value={1}>1</option>
-                                    <option value={2}>2</option>
-                                    <option value={3}>3</option>
-                                  </select>
-                                </td>
-                                <td className="p-1.5 text-center">
-                                  <select
-                                    aria-label={`${idx + 1}번 강도`}
-                                    value={row.severity}
-                                    onChange={(e) =>
-                                      updateRiskDoc((d) => ({
-                                        ...d,
-                                        rows: d.rows.map((r) =>
-                                          r.id === row.id
-                                            ? {
-                                                ...r,
-                                                severity: Number(
-                                                  e.target.value
-                                                ) as RiskScoreValue,
-                                              }
-                                            : r
-                                        ),
-                                      }))
-                                    }
-                                    className="w-12 h-9 rounded-lg border border-slate-300 font-mono font-bold text-center bg-white"
-                                  >
-                                    <option value={1}>1</option>
-                                    <option value={2}>2</option>
-                                    <option value={3}>3</option>
-                                  </select>
-                                </td>
-                                <td className="p-2 text-center">
-                                  <span
-                                    className={`inline-block px-2 py-1 rounded-md border font-mono font-bold tabular-nums whitespace-nowrap ${getGradeBadgeClass(
-                                      before.grade
-                                    )}`}
-                                  >
-                                    {before.score} ({before.grade})
-                                  </span>
-                                </td>
-                                <td className="p-1.5">
-                                  <textarea
-                                    rows={3}
-                                    value={row.reductionMeasure}
-                                    onChange={(e) =>
-                                      updateRiskDoc((d) => ({
-                                        ...d,
-                                        rows: d.rows.map((r) =>
-                                          r.id === row.id
-                                            ? {
-                                                ...r,
-                                                reductionMeasure:
-                                                  e.target.value,
-                                              }
-                                            : r
-                                        ),
-                                      }))
-                                    }
-                                    className="w-full p-2 text-xs rounded-lg border border-slate-200 focus:border-[#1E3A8A] focus:outline-none leading-relaxed"
-                                  />
-                                </td>
-                                <td className="p-1.5 text-center space-y-1.5">
-                                  <div className="flex items-center justify-center gap-1">
-                                    <select
-                                      aria-label={`${idx + 1}번 개선 후 빈도`}
-                                      value={row.afterFrequency}
-                                      onChange={(e) =>
-                                        updateRiskDoc((d) => ({
-                                          ...d,
-                                          rows: d.rows.map((r) =>
-                                            r.id === row.id
-                                              ? {
-                                                  ...r,
-                                                  afterFrequency: Number(
-                                                    e.target.value
-                                                  ) as RiskScoreValue,
-                                                }
-                                              : r
-                                          ),
-                                        }))
-                                      }
-                                      className="w-11 h-8 rounded border border-slate-300 font-mono font-bold text-center bg-white"
-                                    >
-                                      <option value={1}>1</option>
-                                      <option value={2}>2</option>
-                                      <option value={3}>3</option>
-                                    </select>
-                                    <span className="text-slate-400">×</span>
-                                    <select
-                                      aria-label={`${idx + 1}번 개선 후 강도`}
-                                      value={row.afterSeverity}
-                                      onChange={(e) =>
-                                        updateRiskDoc((d) => ({
-                                          ...d,
-                                          rows: d.rows.map((r) =>
-                                            r.id === row.id
-                                              ? {
-                                                  ...r,
-                                                  afterSeverity: Number(
-                                                    e.target.value
-                                                  ) as RiskScoreValue,
-                                                }
-                                              : r
-                                          ),
-                                        }))
-                                      }
-                                      className="w-11 h-8 rounded border border-slate-300 font-mono font-bold text-center bg-white"
-                                    >
-                                      <option value={1}>1</option>
-                                      <option value={2}>2</option>
-                                      <option value={3}>3</option>
-                                    </select>
-                                  </div>
-                                  <span
-                                    className={`inline-block px-2 py-0.5 rounded border font-mono font-bold tabular-nums whitespace-nowrap ${getGradeBadgeClass(
-                                      after.grade
-                                    )}`}
-                                  >
-                                    {after.score} ({after.grade})
-                                  </span>
-                                </td>
-                                <td className="p-1.5 text-center">
-                                  <button
-                                    type="button"
-                                    aria-label={`${idx + 1}번 행 삭제`}
-                                    disabled={generatedDoc.rows.length <= 1}
-                                    onClick={() =>
-                                      updateRiskDoc((d) => ({
-                                        ...d,
-                                        rows: d.rows.filter(
-                                          (r) => r.id !== row.id
-                                        ),
-                                      }))
-                                    }
-                                    className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 disabled:opacity-30"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Mobile Touch-Friendly Editable Cards */}
-                    <div className="md:hidden space-y-3">
-                      {generatedDoc.rows.map((row, idx) => {
-                        const before = calculateRiskLevel(
-                          row.frequency,
-                          row.severity
-                        );
-                        const after = calculateRiskLevel(
-                          row.afterFrequency,
-                          row.afterSeverity
-                        );
-                        return (
-                          <div
-                            key={row.id}
-                            className="rounded-xl border border-slate-200 p-3.5 space-y-3 bg-[#F8FAFC]/60"
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-bold text-[#1E3A8A] font-mono tabular-nums">
-                                위험요인 #{idx + 1}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={generatedDoc.rows.length <= 1}
-                                onClick={() =>
-                                  updateRiskDoc((d) => ({
-                                    ...d,
-                                    rows: d.rows.filter((r) => r.id !== row.id),
-                                  }))
-                                }
-                                className="text-xs font-semibold text-red-600 disabled:opacity-30 inline-flex items-center gap-1 py-1 px-2"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>삭제</span>
-                              </button>
-                            </div>
-
-                            <div className="space-y-1">
-                              <label className="text-[11px] font-bold text-slate-600">
-                                유해·위험요인
-                              </label>
-                              <textarea
-                                rows={2}
-                                value={row.hazardFactor}
-                                onChange={(e) =>
-                                  updateRiskDoc((d) => ({
-                                    ...d,
-                                    rows: d.rows.map((r) =>
-                                      r.id === row.id
-                                        ? { ...r, hazardFactor: e.target.value }
-                                        : r
-                                    ),
-                                  }))
-                                }
-                                className="w-full p-2.5 text-xs rounded-lg border border-slate-300 bg-white"
-                              />
-                            </div>
-
-                            <div className="space-y-1">
-                              <label className="text-[11px] font-bold text-slate-600">
-                                현재 안전조치
-                              </label>
-                              <textarea
-                                rows={2}
-                                value={row.currentMeasure}
-                                onChange={(e) =>
-                                  updateRiskDoc((d) => ({
-                                    ...d,
-                                    rows: d.rows.map((r) =>
-                                      r.id === row.id
-                                        ? {
-                                            ...r,
-                                            currentMeasure: e.target.value,
-                                          }
-                                        : r
-                                    ),
-                                  }))
-                                }
-                                className="w-full p-2.5 text-xs rounded-lg border border-slate-300 bg-white"
-                              />
-                            </div>
-
-                            <div className="grid grid-cols-3 gap-2">
-                              <div>
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  빈도
-                                </label>
-                                <select
-                                  value={row.frequency}
-                                  onChange={(e) =>
-                                    updateRiskDoc((d) => ({
-                                      ...d,
-                                      rows: d.rows.map((r) =>
-                                        r.id === row.id
-                                          ? {
-                                              ...r,
-                                              frequency: Number(
-                                                e.target.value
-                                              ) as RiskScoreValue,
-                                            }
-                                          : r
-                                      ),
-                                    }))
-                                  }
-                                  className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white font-mono font-bold text-center text-sm"
-                                >
-                                  <option value={1}>1 (낮음)</option>
-                                  <option value={2}>2 (보통)</option>
-                                  <option value={3}>3 (높음)</option>
-                                </select>
-                              </div>
-                              <div>
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  강도
-                                </label>
-                                <select
-                                  value={row.severity}
-                                  onChange={(e) =>
-                                    updateRiskDoc((d) => ({
-                                      ...d,
-                                      rows: d.rows.map((r) =>
-                                        r.id === row.id
-                                          ? {
-                                              ...r,
-                                              severity: Number(
-                                                e.target.value
-                                              ) as RiskScoreValue,
-                                            }
-                                          : r
-                                      ),
-                                    }))
-                                  }
-                                  className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white font-mono font-bold text-center text-sm"
-                                >
-                                  <option value={1}>1 (경미)</option>
-                                  <option value={2}>2 (휴업)</option>
-                                  <option value={3}>3 (중대)</option>
-                                </select>
-                              </div>
-                              <div>
-                                <span className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  위험성(3×3)
-                                </span>
-                                <div
-                                  className={`min-h-[40px] rounded-lg border flex items-center justify-center font-mono font-bold text-xs tabular-nums ${getGradeBadgeClass(
-                                    before.grade
-                                  )}`}
-                                >
-                                  {before.score} ({before.grade})
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="space-y-1">
-                              <label className="text-[11px] font-bold text-slate-600">
-                                감소대책
-                              </label>
-                              <textarea
-                                rows={2}
-                                value={row.reductionMeasure}
-                                onChange={(e) =>
-                                  updateRiskDoc((d) => ({
-                                    ...d,
-                                    rows: d.rows.map((r) =>
-                                      r.id === row.id
-                                        ? {
-                                            ...r,
-                                            reductionMeasure: e.target.value,
-                                          }
-                                        : r
-                                    ),
-                                  }))
-                                }
-                                className="w-full p-2.5 text-xs rounded-lg border border-slate-300 bg-white"
-                              />
-                            </div>
-
-                            <div className="grid grid-cols-3 gap-2">
-                              <div>
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  개선 후 빈도
-                                </label>
-                                <select
-                                  value={row.afterFrequency}
-                                  onChange={(e) =>
-                                    updateRiskDoc((d) => ({
-                                      ...d,
-                                      rows: d.rows.map((r) =>
-                                        r.id === row.id
-                                          ? {
-                                              ...r,
-                                              afterFrequency: Number(
-                                                e.target.value
-                                              ) as RiskScoreValue,
-                                            }
-                                          : r
-                                      ),
-                                    }))
-                                  }
-                                  className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white font-mono font-bold text-center text-sm"
-                                >
-                                  <option value={1}>1</option>
-                                  <option value={2}>2</option>
-                                  <option value={3}>3</option>
-                                </select>
-                              </div>
-                              <div>
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  개선 후 강도
-                                </label>
-                                <select
-                                  value={row.afterSeverity}
-                                  onChange={(e) =>
-                                    updateRiskDoc((d) => ({
-                                      ...d,
-                                      rows: d.rows.map((r) =>
-                                        r.id === row.id
-                                          ? {
-                                              ...r,
-                                              afterSeverity: Number(
-                                                e.target.value
-                                              ) as RiskScoreValue,
-                                            }
-                                          : r
-                                      ),
-                                    }))
-                                  }
-                                  className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white font-mono font-bold text-center text-sm"
-                                >
-                                  <option value={1}>1</option>
-                                  <option value={2}>2</option>
-                                  <option value={3}>3</option>
-                                </select>
-                              </div>
-                              <div>
-                                <span className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  개선 후 위험성
-                                </span>
-                                <div
-                                  className={`min-h-[40px] rounded-lg border flex items-center justify-center font-mono font-bold text-xs tabular-nums ${getGradeBadgeClass(
-                                    after.grade
-                                  )}`}
-                                >
-                                  {after.score} ({after.grade})
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <RiskAssessmentOfficialEditor
+                    doc={generatedDoc}
+                    onChange={updateRiskDoc}
+                    onOpenOfficialPdf={() => setOfficialPdfPreview('risk')}
+                  />
                 )}
 
-                {/* === TBM LOG EDITABLE SECTIONS === */}
+                {/* === TBM LOG OFFICIAL EDITOR (<첨부1>) === */}
                 {generatedDoc.docType === 'tbm_log' && (
-                  <div className="space-y-5">
-                    {/* 1. 작업 개요 */}
-                    <section className="space-y-1.5">
-                      <label className="block text-sm font-bold text-[#1E3A8A]">
-                        1. 작업 개요
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={generatedDoc.workSummary}
-                        onChange={(e) =>
-                          updateTbmDoc((d) => ({
-                            ...d,
-                            workSummary: e.target.value,
-                          }))
-                        }
-                        className="w-full p-3 text-xs sm:text-sm rounded-xl border border-slate-300 bg-[#F8FAFC] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
-                      />
-                    </section>
+                  <TbmOfficialEditor
+                    doc={generatedDoc}
+                    onChange={updateTbmDoc}
+                    onOpenOfficialPdf={() => setOfficialPdfPreview('tbm')}
+                  />
+                )}
 
-                    {/* 2. 주요 위험요인 */}
-                    <section className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-bold text-[#1E3A8A]">
-                          2. 주요 위험요인 ({generatedDoc.hazards.length}건)
-                        </h3>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateTbmDoc((d) => ({
-                              ...d,
-                              hazards: [
-                                ...d.hazards,
-                                {
-                                  id: `tbm-h-${Date.now()}`,
-                                  hazard: '',
-                                  countermeasure: '',
-                                },
-                              ],
-                            }))
-                          }
-                          className="min-h-[36px] px-3 rounded-lg bg-[#EFF6FF] hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#1E3A8A] inline-flex items-center gap-1"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>행 추가</span>
-                        </button>
-                      </div>
-                      <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                        <table className="w-full border-collapse text-xs">
-                          <thead>
-                            <tr className="bg-slate-100 text-slate-800">
-                              <th className="px-2 py-2 text-center w-9">No</th>
-                              <th className="px-2.5 py-2 text-left min-w-[200px]">
-                                주요 위험요인
-                              </th>
-                              <th className="px-2.5 py-2 text-left min-w-[220px]">
-                                현장 예방 대책
-                              </th>
-                              <th className="px-2 py-2 text-center w-10">
-                                삭제
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-200">
-                            {generatedDoc.hazards.map((item, idx) => (
-                              <tr key={item.id} className="align-top">
-                                <td className="px-2 py-2.5 text-center font-mono font-bold text-slate-500">
-                                  {idx + 1}
-                                </td>
-                                <td className="p-1.5">
-                                  <textarea
-                                    rows={2}
-                                    value={item.hazard}
-                                    onChange={(e) =>
-                                      updateTbmDoc((d) => ({
-                                        ...d,
-                                        hazards: d.hazards.map((h) =>
-                                          h.id === item.id
-                                            ? { ...h, hazard: e.target.value }
-                                            : h
-                                        ),
-                                      }))
-                                    }
-                                    className="w-full p-2 text-xs rounded-lg border border-slate-200 focus:border-[#1E3A8A] focus:outline-none"
-                                  />
-                                </td>
-                                <td className="p-1.5">
-                                  <textarea
-                                    rows={2}
-                                    value={item.countermeasure}
-                                    onChange={(e) =>
-                                      updateTbmDoc((d) => ({
-                                        ...d,
-                                        hazards: d.hazards.map((h) =>
-                                          h.id === item.id
-                                            ? {
-                                                ...h,
-                                                countermeasure: e.target.value,
-                                              }
-                                            : h
-                                        ),
-                                      }))
-                                    }
-                                    className="w-full p-2 text-xs rounded-lg border border-slate-200 focus:border-[#1E3A8A] focus:outline-none"
-                                  />
-                                </td>
-                                <td className="p-1.5 text-center">
-                                  <button
-                                    type="button"
-                                    disabled={generatedDoc.hazards.length <= 1}
-                                    onClick={() =>
-                                      updateTbmDoc((d) => ({
-                                        ...d,
-                                        hazards: d.hazards.filter(
-                                          (h) => h.id !== item.id
-                                        ),
-                                      }))
-                                    }
-                                    className="p-2 rounded-lg text-slate-400 hover:text-red-600 disabled:opacity-30"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </section>
-
-                    {/* 3. 안전수칙 & 4. 보호구 */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      <section className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-sm font-bold text-[#1E3A8A]">
-                            3. 안전수칙
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateTbmDoc((d) => ({
-                                ...d,
-                                safetyRules: [...d.safetyRules, ''],
-                              }))
-                            }
-                            className="text-xs font-bold text-[#1E3A8A] hover:underline inline-flex items-center gap-0.5"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>추가</span>
-                          </button>
-                        </div>
-                        <div className="space-y-2">
-                          {generatedDoc.safetyRules.map((rule, idx) => (
-                            <div key={idx} className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                value={rule}
-                                onChange={(e) =>
-                                  updateTbmDoc((d) => ({
-                                    ...d,
-                                    safetyRules: d.safetyRules.map((r, i) =>
-                                      i === idx ? e.target.value : r
-                                    ),
-                                  }))
-                                }
-                                className="flex-1 min-h-[40px] px-3 text-xs sm:text-sm rounded-lg border border-slate-200 bg-[#F8FAFC] focus:bg-white focus:border-[#1E3A8A] focus:outline-none"
-                              />
-                              <button
-                                type="button"
-                                disabled={generatedDoc.safetyRules.length <= 1}
-                                onClick={() =>
-                                  updateTbmDoc((d) => ({
-                                    ...d,
-                                    safetyRules: d.safetyRules.filter(
-                                      (_, i) => i !== idx
-                                    ),
-                                  }))
-                                }
-                                className="p-2 text-slate-400 hover:text-red-600 disabled:opacity-30"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      </section>
-
-                      <section className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-sm font-bold text-[#1E3A8A]">
-                            4. 보호구
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateTbmDoc((d) => ({
-                                ...d,
-                                ppeItems: [...d.ppeItems, ''],
-                              }))
-                            }
-                            className="text-xs font-bold text-[#1E3A8A] hover:underline inline-flex items-center gap-0.5"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>추가</span>
-                          </button>
-                        </div>
-                        <div className="space-y-2">
-                          {generatedDoc.ppeItems.map((ppe, idx) => (
-                            <div key={idx} className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                value={ppe}
-                                onChange={(e) =>
-                                  updateTbmDoc((d) => ({
-                                    ...d,
-                                    ppeItems: d.ppeItems.map((p, i) =>
-                                      i === idx ? e.target.value : p
-                                    ),
-                                  }))
-                                }
-                                className="flex-1 min-h-[40px] px-3 text-xs sm:text-sm rounded-lg border border-slate-200 bg-[#F8FAFC] focus:bg-white focus:border-[#1E3A8A] focus:outline-none"
-                              />
-                              <button
-                                type="button"
-                                disabled={generatedDoc.ppeItems.length <= 1}
-                                onClick={() =>
-                                  updateTbmDoc((d) => ({
-                                    ...d,
-                                    ppeItems: d.ppeItems.filter(
-                                      (_, i) => i !== idx
-                                    ),
-                                  }))
-                                }
-                                className="p-2 text-slate-400 hover:text-red-600 disabled:opacity-30"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      </section>
-                    </div>
-
-                    {/* 5. 질의응답 */}
-                    <section className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-bold text-[#1E3A8A]">
-                          5. 질의응답 (Q&amp;A)
-                        </h3>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateTbmDoc((d) => ({
-                              ...d,
-                              qaItems: [
-                                ...d.qaItems,
-                                {
-                                  id: `tbm-qa-${Date.now()}`,
-                                  question: '',
-                                  answer: '',
-                                },
-                              ],
-                            }))
-                          }
-                          className="text-xs font-bold text-[#1E3A8A] hover:underline inline-flex items-center gap-0.5"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>질의 추가</span>
-                        </button>
-                      </div>
-                      <div className="space-y-2.5">
-                        {generatedDoc.qaItems.map((qa, idx) => (
-                          <div
-                            key={qa.id}
-                            className="rounded-xl border border-slate-200 p-3 space-y-2 bg-[#F8FAFC]/60"
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-bold text-slate-600">
-                                Q&amp;A #{idx + 1}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={generatedDoc.qaItems.length <= 1}
-                                onClick={() =>
-                                  updateTbmDoc((d) => ({
-                                    ...d,
-                                    qaItems: d.qaItems.filter(
-                                      (q) => q.id !== qa.id
-                                    ),
-                                  }))
-                                }
-                                className="text-slate-400 hover:text-red-600 disabled:opacity-30"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            <input
-                              type="text"
-                              value={qa.question}
-                              placeholder="근로자 질의 내용"
-                              onChange={(e) =>
-                                updateTbmDoc((d) => ({
-                                  ...d,
-                                  qaItems: d.qaItems.map((q) =>
-                                    q.id === qa.id
-                                      ? { ...q, question: e.target.value }
-                                      : q
-                                  ),
-                                }))
-                              }
-                              className="w-full min-h-[38px] px-3 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 bg-white focus:border-[#1E3A8A] focus:outline-none"
-                            />
-                            <textarea
-                              rows={2}
-                              value={qa.answer}
-                              placeholder="관리감독자 조치 답변"
-                              onChange={(e) =>
-                                updateTbmDoc((d) => ({
-                                  ...d,
-                                  qaItems: d.qaItems.map((q) =>
-                                    q.id === qa.id
-                                      ? { ...q, answer: e.target.value }
-                                      : q
-                                  ),
-                                }))
-                              }
-                              className="w-full p-2.5 text-xs sm:text-sm rounded-lg border border-slate-200 bg-white focus:border-[#1E3A8A] focus:outline-none"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    </section>
-
-                    {/* 6. 참석자 서명란 */}
-                    <section className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-bold text-[#1E3A8A]">
-                          6. 참석자 서명란 ({generatedDoc.attendees.length}명)
-                        </h3>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateTbmDoc((d) => ({
-                              ...d,
-                              attendees: [
-                                ...d.attendees,
-                                {
-                                  id: `att-${Date.now()}`,
-                                  name: '',
-                                  role: '작업원',
-                                  healthStatus: '양호',
-                                },
-                              ],
-                            }))
-                          }
-                          className="min-h-[36px] px-3 rounded-lg bg-[#EFF6FF] hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#1E3A8A] inline-flex items-center gap-1"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>참석자 추가</span>
-                        </button>
-                      </div>
-                      <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                        <table className="w-full border-collapse text-xs">
-                          <thead>
-                            <tr className="bg-slate-100 text-slate-800">
-                              <th className="px-2 py-2 text-center w-9">No</th>
-                              <th className="px-2 py-2 text-left min-w-[110px]">
-                                성명
-                              </th>
-                              <th className="px-2 py-2 text-left min-w-[120px]">
-                                역할(직책)
-                              </th>
-                              <th className="px-2 py-2 text-left min-w-[120px]">
-                                건강·보호구 상태
-                              </th>
-                              <th className="px-2 py-2 text-center w-20">
-                                서명란
-                              </th>
-                              <th className="px-2 py-2 text-center w-10">
-                                삭제
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-200">
-                            {generatedDoc.attendees.map((att, idx) => (
-                              <tr key={att.id}>
-                                <td className="px-2 py-2 text-center font-mono font-bold text-slate-500">
-                                  {idx + 1}
-                                </td>
-                                <td className="p-1.5">
-                                  <input
-                                    type="text"
-                                    value={att.name}
-                                    placeholder="성명 입력"
-                                    onChange={(e) =>
-                                      updateTbmDoc((d) => ({
-                                        ...d,
-                                        attendees: d.attendees.map((a) =>
-                                          a.id === att.id
-                                            ? { ...a, name: e.target.value }
-                                            : a
-                                        ),
-                                      }))
-                                    }
-                                    className="w-full min-h-[36px] px-2.5 text-xs rounded-lg border border-slate-200"
-                                  />
-                                </td>
-                                <td className="p-1.5">
-                                  <input
-                                    type="text"
-                                    value={att.role}
-                                    onChange={(e) =>
-                                      updateTbmDoc((d) => ({
-                                        ...d,
-                                        attendees: d.attendees.map((a) =>
-                                          a.id === att.id
-                                            ? { ...a, role: e.target.value }
-                                            : a
-                                        ),
-                                      }))
-                                    }
-                                    className="w-full min-h-[36px] px-2.5 text-xs rounded-lg border border-slate-200"
-                                  />
-                                </td>
-                                <td className="p-1.5">
-                                  <input
-                                    type="text"
-                                    value={att.healthStatus}
-                                    onChange={(e) =>
-                                      updateTbmDoc((d) => ({
-                                        ...d,
-                                        attendees: d.attendees.map((a) =>
-                                          a.id === att.id
-                                            ? {
-                                                ...a,
-                                                healthStatus: e.target.value,
-                                              }
-                                            : a
-                                        ),
-                                      }))
-                                    }
-                                    className="w-full min-h-[36px] px-2.5 text-xs rounded-lg border border-slate-200"
-                                  />
-                                </td>
-                                <td className="px-2 py-2 text-center text-slate-400">
-                                  (서명)
-                                </td>
-                                <td className="p-1.5 text-center">
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      generatedDoc.attendees.length <= 1
-                                    }
-                                    onClick={() =>
-                                      updateTbmDoc((d) => ({
-                                        ...d,
-                                        attendees: d.attendees.filter(
-                                          (a) => a.id !== att.id
-                                        ),
-                                      }))
-                                    }
-                                    className="p-1.5 text-slate-400 hover:text-red-600 disabled:opacity-30"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </section>
-                  </div>
+                {/* === PTW SAFETY WORK PERMIT EDITOR (<첨부 2~7>) === */}
+                {generatedDoc.docType === 'ptw_permit' && (
+                  <PtwPermitEditor
+                    doc={generatedDoc}
+                    onChange={updatePtwDoc}
+                    onOpenOfficialPdf={() => setOfficialPdfPreview('ptw')}
+                  />
                 )}
 
                 {/* === SAFETY CHECKLIST EDITABLE TABLE === */}
@@ -2580,6 +1815,39 @@ export function SafetyDocGeneratorView({
         <div className="hidden print:block">
           <SafetyDocPrintPreview doc={generatedDoc} />
         </div>
+      )}
+
+      {/* Official Blank Form PDF Preview Modal */}
+      {officialPdfPreview && (
+        <PdfPreviewModal
+          form={
+            officialPdfPreview === 'risk'
+              ? {
+                  title: '<붙임 1~3> 위험성평가 공식 양식 (3종 통합)',
+                  fileType: 'PDF',
+                  pageCount: 3,
+                  fileUrl: OFFICIAL_RISK_ASSESSMENT_PDF_URL,
+                  downloadFileName: '위험성평가_공식양식_붙임1-3.pdf',
+                }
+              : officialPdfPreview === 'tbm'
+                ? {
+                    title: "<첨부1> 작업 전 안전점검회의(TBM) 일지 ('25년 개정)",
+                    fileType: 'PDF',
+                    pageCount: 1,
+                    fileUrl: OFFICIAL_TBM_FORM_PDF_URL,
+                    downloadFileName: "TBM_활동일지(25년_개정).pdf",
+                  }
+                : {
+                    title: '<첨부 2~7> 안전작업허가서 공식 양식 (6종 통합)',
+                    fileType: 'PDF',
+                    pageCount: 6,
+                    fileUrl: OFFICIAL_PTW_FORM_PDF_URL,
+                    downloadFileName: '안전작업허가서_공식양식_6종.pdf',
+                  }
+          }
+          stageLabel="회사 공식 안전서식 원본"
+          onClose={() => setOfficialPdfPreview(null)}
+        />
       )}
     </div>
   );

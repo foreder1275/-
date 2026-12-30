@@ -320,7 +320,7 @@ export function LawRevisionModal({
               {(status === 'amended' || status === 'upcoming') && (
                 <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-900 space-y-1">
                   <p className="font-bold">
-                    안전보건 서류 진단 매뉴얼 검토 권장
+                    안전보건 통합관리시스템 기준 검토 권장
                   </p>
                   <p className="leading-relaxed">
                     {detail?.statusMessage} — 도급·용역·건설공사 필수 서류 기준,

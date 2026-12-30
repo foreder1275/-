@@ -96,7 +96,7 @@ export function DiagnosisView({
             여수엑스포관리(주) 도급·용역·공사 발주 담당자용
           </p>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            맞춤형 안전보건 서류 진단
+            안전보건 서류 진단
           </h1>
           <p className="text-sm text-slate-600 mt-1">
             계약 유형과 현장 위험 작업을 선택하면 단계별 필수 서류가 즉시 도출됩니다.

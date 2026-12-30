@@ -168,7 +168,7 @@
     },
     "SafetyDocRecord": {
       "title": "SafetyDocRecord",
-      "description": "Generated and edited safety document (Risk Assessment, TBM Log, or Safety Checklist) saved by an approved worker.",
+      "description": "Generated and edited safety document (Risk Assessment, TBM Log, PTW Safety Work Permit, or Safety Checklist) saved by an approved worker.",
       "type": "object",
       "properties": {
         "id": {
@@ -187,7 +187,7 @@
         },
         "docType": {
           "type": "string",
-          "enum": ["risk_assessment", "tbm_log", "safety_checklist"],
+          "enum": ["risk_assessment", "tbm_log", "safety_checklist", "ptw_permit"],
           "description": "Type of safety document."
         },
         "assessmentMode": {
@@ -205,6 +205,21 @@
           "type": "string",
           "maxLength": 200,
           "description": "Legal or guideline reference line."
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Responsible department for risk assessment, TBM log, or PTW permit."
+        },
+        "assessorName": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Risk assessment inspector name (<붙임 1> 수행자 성명)."
+        },
+        "inspectionTarget": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Risk assessment patrol inspection target (<붙임 1> 유해·위험작업 대상)."
         },
         "industry": {
           "type": "string",
@@ -270,6 +285,10 @@
           "type": "array",
           "description": "TBM major hazard and countermeasure rows (0 to 20 native maps)."
         },
+        "tbmEducationItems": {
+          "type": "array",
+          "description": "TBM safety education rows (<첨부1> 3. 안전교육 사항, 0 to 20 native maps)."
+        },
         "safetyRules": {
           "type": "array",
           "description": "TBM safety rules list (0 to 20 strings)."
@@ -289,6 +308,10 @@
         "checklistRows": {
           "type": "array",
           "description": "Safety checklist inspection item rows (0 to 40 native maps)."
+        },
+        "ptwData": {
+          "type": "object",
+          "description": "Structured PTW safety work permit data (<첨부 2~7>, nullable for non-PTW docs, max 60 keys)."
         },
         "createdAt": {
           "type": "string",

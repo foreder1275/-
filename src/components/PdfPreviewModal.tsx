@@ -21,6 +21,8 @@ type PdfPreviewDocument = Pick<
 interface PdfPreviewModalProps {
   form: PdfPreviewDocument;
   stageLabel: string;
+  loadingLabel?: string;
+  downloadUrl?: string;
   onClose: () => void;
 }
 
@@ -179,6 +181,8 @@ const ZOOM_STEP = 0.25;
 export function PdfPreviewModal({
   form,
   stageLabel,
+  loadingLabel = '양식을 불러오는 중입니다...',
+  downloadUrl,
   onClose,
 }: PdfPreviewModalProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -197,7 +201,7 @@ export function PdfPreviewModal({
     setDownloading(true);
     setDownloadStatus(null);
     const result = await downloadFileFromUrl(
-      form.fileUrl,
+      downloadUrl ?? form.fileUrl,
       form.downloadFileName
     );
     setDownloading(false);
@@ -408,7 +412,7 @@ export function PdfPreviewModal({
                 className="w-7 h-7 text-[#1E3A8A] animate-spin"
                 aria-hidden="true"
               />
-              <p className="text-sm font-semibold">양식을 불러오는 중입니다...</p>
+              <p className="text-sm font-semibold">{loadingLabel}</p>
             </div>
           ) : errorMessage ? (
             <div className="h-full min-h-[260px] flex flex-col items-center justify-center gap-3 text-center max-w-md mx-auto px-4">

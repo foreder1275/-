@@ -7,8 +7,12 @@ import { verifySafetyDocument } from './server/documentVerificationService.ts';
 import { getLawRevisionDetail, getLawSyncStatus } from './server/lawApiService.ts';
 import { generateSafetyDocumentDraft } from './server/safetyDocGeneratorService.ts';
 import {
+  fetchKoshaAccidentAttachmentFile,
+  fetchKoshaGuideFile,
   getYeosuFieldWeather,
+  queryKoshaAccidentAttachments,
   queryKoshaAccidents,
+  queryKoshaLawSmartSearch,
   queryKoshaSmartLawSearch,
   queryKosisAccidentStats,
 } from './server/safetyIntelService.ts';
@@ -20,6 +24,8 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const LAW_ID_PATTERN = /^law-\d{2}$/;
+const BOARD_NO_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+const KOSHA_GUIDE_NO_PATTERN = /^[a-zA-Z0-9-]{2,32}$/;
 
 async function startServer() {
   const app = express();
@@ -165,6 +171,80 @@ async function startServer() {
     }
   });
 
+  // 2-b. KOSHA domestic accident case attachments proxy
+  app.get('/api/safety-intel/accidents/:boardNo/attachments', async (req, res) => {
+    const boardNo =
+      typeof req.params.boardNo === 'string' ? req.params.boardNo.trim() : '';
+    if (!BOARD_NO_PATTERN.test(boardNo)) {
+      res.status(400).json({ error: '유효하지 않은 재해사례 게시판 번호입니다.' });
+      return;
+    }
+
+    try {
+      const data = await queryKoshaAccidentAttachments({ boardNo });
+      res.status(200).json(data);
+    } catch {
+      res.status(500).json({
+        error: '재해사례 첨부파일 정보를 조회하는 중 오류가 발생했습니다.',
+      });
+    }
+  });
+
+  // 2-c. KOSHA domestic accident case attachment binary proxy (for in-app preview & download)
+  app.get(
+    '/api/safety-intel/accidents/:boardNo/attachments/:attachmentIndex/file',
+    async (req, res) => {
+      const boardNo =
+        typeof req.params.boardNo === 'string' ? req.params.boardNo.trim() : '';
+      const rawIdx =
+        typeof req.params.attachmentIndex === 'string'
+          ? req.params.attachmentIndex.trim()
+          : '';
+      if (!BOARD_NO_PATTERN.test(boardNo) || !/^\d{1,2}$/.test(rawIdx)) {
+        res.status(400).json({ error: '유효하지 않은 첨부파일 요청입니다.' });
+        return;
+      }
+
+      const attachmentIndex = Number(rawIdx);
+      const forceDownload =
+        req.query.download === '1' || req.query.download === 'true';
+
+      try {
+        const fileRes = await fetchKoshaAccidentAttachmentFile({
+          boardNo,
+          attachmentIndex,
+        });
+        if (!fileRes.ok) {
+          res.status(fileRes.statusCode).json({ error: fileRes.message });
+          return;
+        }
+
+        const safeFileName = fileRes.fileName
+          .replace(/[\r\n"\\]/g, '_')
+          .slice(0, 140);
+        const asciiFallback =
+          safeFileName.replace(/[^\x20-\x7E]/g, '_') || 'attachment.pdf';
+        const disposition =
+          forceDownload || !fileRes.allowInline ? 'attachment' : 'inline';
+
+        res.setHeader('Content-Type', fileRes.contentType);
+        res.setHeader('Content-Length', String(fileRes.buffer.byteLength));
+        res.setHeader(
+          'Content-Disposition',
+          `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(
+            safeFileName
+          )}`
+        );
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+        res.status(200).send(fileRes.buffer);
+      } catch {
+        res.status(500).json({
+          error: '첨부파일을 불러오는 중 서버 오류가 발생했습니다.',
+        });
+      }
+    }
+  );
+
   // 3. KOSIS industrial accident statistics proxy
   app.get('/api/safety-intel/stats', async (req, res) => {
     try {
@@ -187,11 +267,33 @@ async function startServer() {
     }
   });
 
-  // 4. KOSHA safety & health law smart search proxy
+  // 4-a. KOSHA Safety & Health Law Smart Search proxy (B552468/srch/smartSearch)
+  app.get('/api/safety-intel/law-smart-search', async (req, res) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      const category =
+        typeof req.query.category === 'string' ? req.query.category : '0';
+      const pageNo = Number(req.query.pageNo ?? 1);
+      const numOfRows = Number(req.query.numOfRows ?? 10);
+      const data = await queryKoshaLawSmartSearch({
+        q,
+        category,
+        pageNo: Number.isFinite(pageNo) ? pageNo : 1,
+        numOfRows: Number.isFinite(numOfRows) ? numOfRows : 10,
+      });
+      res.status(200).json(data);
+    } catch {
+      res.status(500).json({
+        error: '안전보건법령 스마트검색 중 오류가 발생했습니다.',
+      });
+    }
+  });
+
+  // 4-b. KOSHA GUIDE (기술지원규정) search proxy
   app.get('/api/safety-intel/kosha-search', async (req, res) => {
     try {
       const q = typeof req.query.q === 'string' ? req.query.q : '';
-      const category = typeof req.query.category === 'string' ? req.query.category : 'all';
+      const category = 'guide';
       const pageNo = Number(req.query.pageNo ?? 1);
       const numOfRows = Number(req.query.numOfRows ?? 10);
       const data = await queryKoshaSmartLawSearch({
@@ -203,7 +305,51 @@ async function startServer() {
       res.status(200).json(data);
     } catch {
       res.status(500).json({
-        error: '안전보건법령 스마트검색 중 오류가 발생했습니다.',
+        error: '코샤가이드(KOSHA GUIDE) 검색 중 오류가 발생했습니다.',
+      });
+    }
+  });
+
+  // 4-b. KOSHA GUIDE PDF binary proxy (for in-app preview & download)
+  app.get('/api/safety-intel/kosha-guide/:guideNo/file', async (req, res) => {
+    const guideNo =
+      typeof req.params.guideNo === 'string' ? req.params.guideNo.trim() : '';
+    if (!KOSHA_GUIDE_NO_PATTERN.test(guideNo)) {
+      res.status(400).json({ error: '유효하지 않은 코샤가이드 규정번호입니다.' });
+      return;
+    }
+
+    const forceDownload =
+      req.query.download === '1' || req.query.download === 'true';
+
+    try {
+      const fileRes = await fetchKoshaGuideFile({ guideNo });
+      if (!fileRes.ok) {
+        res.status(fileRes.statusCode).json({ error: fileRes.message });
+        return;
+      }
+
+      const safeFileName = fileRes.fileName
+        .replace(/[\r\n"\\]/g, '_')
+        .slice(0, 140);
+      const asciiFallback =
+        safeFileName.replace(/[^\x20-\x7E]/g, '_') || `${guideNo}.pdf`;
+      const disposition =
+        forceDownload || !fileRes.allowInline ? 'attachment' : 'inline';
+
+      res.setHeader('Content-Type', fileRes.contentType);
+      res.setHeader('Content-Length', String(fileRes.buffer.byteLength));
+      res.setHeader(
+        'Content-Disposition',
+        `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(
+          safeFileName
+        )}`
+      );
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.status(200).send(fileRes.buffer);
+    } catch {
+      res.status(500).json({
+        error: '코샤가이드 원문 파일을 불러오는 중 오류가 발생했습니다.',
       });
     }
   });

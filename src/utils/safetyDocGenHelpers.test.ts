@@ -140,10 +140,14 @@ test('normalizeGeneratedSafetyDocument normalizes risk_assessment with clamped s
   assert.equal(doc.disclaimer, 'AI 작성 초안입니다. 현장 확인 후 사용하세요.');
   if (doc.docType === 'risk_assessment') {
     assert.equal(doc.rows.length, 1);
+    assert.equal(doc.rows[0].code, '1-1');
+    assert.equal(doc.rows[0].accidentType, '사고 ① 떨어짐');
     assert.equal(doc.rows[0].frequency, 3);
     assert.equal(doc.rows[0].severity, 3);
     assert.equal(doc.rows[0].afterFrequency, 1);
     assert.equal(doc.rows[0].afterSeverity, 2);
+    assert.equal(doc.rows[0].plannedDate, '2026-06-15');
+    assert.ok(doc.inspectionTarget && doc.inspectionTarget.includes('국제관 A동 옥상'));
   }
 });
 
@@ -369,4 +373,105 @@ test('hazardPhotoUtils extracts valid base64 data URLs and blocks invalid scheme
   assert.equal(payloads.length, 1);
   assert.equal(payloads[0].mimeType, 'image/png');
   assert.equal(payloads[0].caption, '현장 배관 누수 구간');
+});
+
+test('validateSafetyDocInput accepts ptw_permit with ptwType and department', () => {
+  const res = validateSafetyDocInput({
+    docType: 'ptw_permit',
+    ptwType: 'confined',
+    department: '  시설안전부  ',
+    industry: '시설유지보수·관리',
+    taskName: '지하 집수정 슬러지 청소',
+    location: '국제관 지하 2층 집수정',
+    equipmentAndMaterials: '복합가스측정기, 송풍기',
+    workerCount: 3,
+    date: '2026-06-15',
+  });
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.sanitized.docType, 'ptw_permit');
+    assert.equal(res.sanitized.ptwType, 'confined');
+    assert.equal(res.sanitized.department, '시설안전부');
+  }
+});
+
+test('normalizeGeneratedSafetyDocument normalizes revised tbm_log department, checker, and educationItems', () => {
+  const input: SafetyDocInput = {
+    docType: 'tbm_log',
+    department: '사업운영부',
+    industry: '전기·통신·소방설비',
+    taskName: '분전반 점검',
+    location: '국제관 전기실',
+    equipmentAndMaterials: '검전기, 절연장갑',
+    workerCount: 4,
+    date: '2026-06-15',
+  };
+  const doc = normalizeGeneratedSafetyDocument(
+    {
+      department: '시설안전부',
+      hazards: [
+        {
+          hazard: '충전부 접촉 감전',
+          countermeasure: '정전 확인 및 LOTO 시건',
+          checker: '전기안전관리자',
+        },
+      ],
+      educationItems: [
+        {
+          category: '감전예방',
+          content: '절연장갑 착용 및 검전 절차 준수',
+          note: '전원 교육',
+        },
+      ],
+    },
+    input
+  );
+  assert.equal(doc.docType, 'tbm_log');
+  if (doc.docType === 'tbm_log') {
+    assert.equal(doc.department, '사업운영부');
+    assert.equal(doc.hazards[0].checker, '전기안전관리자');
+    assert.equal(doc.educationItems.length, 1);
+    assert.equal(doc.educationItems[0].category, '감전예방');
+  }
+});
+
+test('normalizeGeneratedSafetyDocument merges AI ptw_permit draft onto official checklist and formats PDF filename', () => {
+  const input: SafetyDocInput = {
+    docType: 'ptw_permit',
+    ptwType: 'hotwork',
+    department: '시설안전부',
+    industry: '시설관리·기계설비',
+    taskName: '냉각탑 배관 용접',
+    location: '국제관 옥상',
+    equipmentAndMaterials: '용접기, 불티비산방지포',
+    workerCount: 3,
+    date: '2026-06-15',
+  };
+  const doc = normalizeGeneratedSafetyDocument(
+    {
+      title: '화기작업 허가서 - 냉각탑 배관 용접',
+      ptwType: 'hotwork',
+      workOverview: '옥상 냉각탑 노후 배관 교체 용접 작업',
+      requiredCheckIds: ['hot-1', 'hot-3', 'hot-10', 'hot-14', 'hot-18'],
+      attachments: ['작업계획서', '소화기목록'],
+      specialNotes: '작업 종료 후 30분 이상 잔불 감시',
+      supplementaryTypes: ['height'],
+    },
+    input
+  );
+
+  assert.equal(doc.docType, 'ptw_permit');
+  assert.equal(doc.disclaimer, AI_DRAFT_DISCLAIMER);
+  if (doc.docType === 'ptw_permit') {
+    assert.equal(doc.ptw.permitType, 'hotwork');
+    assert.equal(doc.ptw.safetyChecks.length, 18);
+    assert.equal(doc.ptw.safetyChecks.find((c) => c.id === 'hot-1')?.required, true);
+    assert.equal(doc.ptw.safetyChecks.find((c) => c.id === 'hot-3')?.required, true);
+    assert.equal(doc.ptw.safetyChecks.find((c) => c.id === 'hot-4')?.required, false);
+    assert.equal(doc.ptw.attachments.includes('작업계획서'), true);
+    assert.equal(doc.ptw.supplementaryPermits.find((s) => s.id === 'height')?.enabled, true);
+    assert.equal(doc.ptw.supplementaryPermits.find((s) => s.id === 'confined')?.enabled, false);
+    const fileName = buildGeneratedDocPdfFileName(doc);
+    assert.equal(fileName, '여수엑스포관리_안전작업허가서_화기작업_냉각탑_배관_용접_20260615.pdf');
+  }
 });

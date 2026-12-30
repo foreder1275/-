@@ -45,7 +45,7 @@ export function SavedSafetyDocsList({
   onCreateNew,
   onNotify,
   emptyTitle = '저장된 안전문서가 없습니다.',
-  emptyDescription = '위험성평가표·TBM 일지·안전점검표를 생성한 뒤 "내 문서함에 저장" 버튼을 눌러 보관하세요.',
+  emptyDescription = '위험성평가표·TBM 활동일지·안전작업허가서·안전점검표를 생성한 뒤 "내 문서함에 저장" 버튼을 눌러 보관하세요.',
 }: SavedSafetyDocsListProps) {
   const [filterType, setFilterType] = useState<SavedSafetyDocFilter>('all');
   const [keyword, setKeyword] = useState('');
@@ -55,13 +55,15 @@ export function SavedSafetyDocsList({
   const counts = useMemo(() => {
     let risk = 0;
     let tbm = 0;
+    let ptw = 0;
     let checklist = 0;
     for (const item of docs) {
       if (item.docType === 'risk_assessment') risk += 1;
       else if (item.docType === 'tbm_log') tbm += 1;
+      else if (item.docType === 'ptw_permit') ptw += 1;
       else checklist += 1;
     }
-    return { all: docs.length, risk, tbm, checklist };
+    return { all: docs.length, risk, tbm, ptw, checklist };
   }, [docs]);
 
   const filteredDocs = useMemo(
@@ -116,7 +118,8 @@ export function SavedSafetyDocsList({
             [
               { id: 'all', label: '전체', count: counts.all },
               { id: 'risk_assessment', label: '위험성평가표', count: counts.risk },
-              { id: 'tbm_log', label: 'TBM 일지', count: counts.tbm },
+              { id: 'tbm_log', label: 'TBM 활동일지', count: counts.tbm },
+              { id: 'ptw_permit', label: '안전작업허가서', count: counts.ptw },
               { id: 'safety_checklist', label: '안전점검표', count: counts.checklist },
             ] as const
           ).map((tab) => {

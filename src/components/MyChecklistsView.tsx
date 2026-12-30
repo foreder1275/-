@@ -337,14 +337,14 @@ export function MyChecklistsView({
               저장된 발주 체크리스트가 없습니다.
             </p>
             <p className="text-sm text-slate-500">
-              홈/진단 탭에서 계약 유형과 위험 작업을 선택한 뒤 발주 건으로 저장해 보세요.
+              서류 진단 탭에서 계약 유형과 위험 작업을 선택한 뒤 발주 건으로 저장해 보세요.
             </p>
             <button
               type="button"
               onClick={onGoToDiagnosis}
               className="inline-flex items-center justify-center min-h-[46px] px-5 rounded-xl bg-[#1E3A8A] text-white text-sm font-bold hover:bg-[#1E40AF]"
             >
-              맞춤형 서류 진단 시작
+              서류 진단 시작
             </button>
           </div>
         ) : (

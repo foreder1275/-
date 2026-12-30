@@ -25,7 +25,7 @@ export default defineConfig(() => {
           name: 'YEMC Safety',
           short_name: 'YEMC Safety',
           description:
-            '여수엑스포관리(주) 임직원을 위한 용역·도급·공사 발주 맞춤형 산업안전보건법·중대재해처벌법 서류 진단, 표준 양식 및 법령·사규·안전보건경영시스템 매뉴얼 앱',
+            '여수엑스포관리(주) 임직원을 위한 서류 진단, 안전문서 생성, 법령·사규·ISO 45001, 여수 기상·산재통계 및 비상전파체계 안전보건 통합관리시스템',
           lang: 'ko',
           theme_color: '#1E3A8A',
           background_color: '#F8FAFC',

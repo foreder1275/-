@@ -4,6 +4,8 @@ import type {
   GeneratedDocType,
   GeneratedSafetyDocument,
   HazardPhotoPayload,
+  PtwPermitDoc,
+  PtwPermitType,
   RiskAssessmentDoc,
   RiskAssessmentMode,
   RiskAssessmentRow,
@@ -13,10 +15,20 @@ import type {
   SafetyChecklistRow,
   SafetyDocInput,
   TbmAttendeeRow,
+  TbmEducationRow,
   TbmHazardRow,
   TbmLogDoc,
   TbmQaRow,
-} from '../types/safetyDocGen';
+} from '../types/safetyDocGen.ts';
+import {
+  getPtwPermitMeta,
+  isValidPtwPermitType,
+  mergePtwDraftWithOfficialTemplate,
+} from './ptwTemplates.ts';
+import {
+  inferAccidentOrDiseaseType,
+  inferHazardCategory,
+} from './riskAssessmentTemplates.ts';
 
 export const AI_DRAFT_DISCLAIMER =
   'AI 작성 초안입니다. 현장 확인 후 사용하세요.';
@@ -42,21 +54,31 @@ export const DOC_TYPE_OPTIONS: {
     id: 'risk_assessment',
     label: '위험성평가표',
     shortLabel: '위험성평가표',
-    badge: '3×3 지침 · 현장 사진 분석 지원',
+    badge: '<붙임 1~3> 공식 양식 · 현장 사진 분석',
     description:
-      '작업 정보 입력 또는 현장 위험 사진 촬영·첨부로 「사업장 위험성평가에 관한 지침」 3×3 위험성 추정과 감소대책을 자동 산출합니다.',
+      '「<붙임 1~3> 위험성평가 공식 양식」에 맞춰 순회점검 유해·위험요인 조사표, 15항목 위험성평가 실시 보고서, 위험성 4이상 감소대책 실행 보고서를 자동 구성합니다.',
     structureHint:
-      '유해·위험요인 · 현재 안전조치 · 빈도 · 강도 · 위험성(3×3) · 감소대책 · 개선 후 위험성',
+      '붙임1(유해·위험요인 파악 조사표) · 붙임2(위험성평가 실시 보고서 15항목) · 붙임3(위험성 4이상 감소대책 실행 보고서)',
   },
   {
     id: 'tbm_log',
-    label: 'TBM 일지',
+    label: 'TBM 활동일지',
     shortLabel: 'TBM 일지',
-    badge: '작업 전 안전점검회의',
+    badge: '<첨부1> 개정 공식 양식',
     description:
-      '작업 당일 착수 전 현장 근로자와 공유할 핵심 위험요인, 필수 안전수칙, 착용 보호구, 현장 질의응답 및 참석자 서명란을 자동 구성합니다.',
+      '「<첨부1> 작업 전 안전점검회의(TBM) 일지」 공식 양식에 맞춰 1. 작업개요, 2. 위험요인 및 안전활동(확인담당), 3. 안전교육 사항을 자동 구성합니다.',
     structureHint:
-      '작업 개요 · 주요 위험요인 · 안전수칙 · 보호구 · 질의응답 · 참석자 서명란',
+      '결재(작성/승인) · 1. 작업개요(담당부서·일자·위치·작업명·인원) · 2. 위험요인 및 안전활동 · 3. 안전교육 사항',
+  },
+  {
+    id: 'ptw_permit',
+    label: '안전작업허가서 (PTW)',
+    shortLabel: '안전작업허가서',
+    badge: '<첨부 2~7> 6종 공식 양식',
+    description:
+      '일반위험·화기·전기(정전)·밀폐공간·고소·잠수작업 6종 공식 허가서 양식에 맞춰 안전조치 요구사항(필요/확인), 보충허가, 가스농도 측정표를 작성합니다.',
+    structureHint:
+      '일반위험(<첨부2>) · 화기(<첨부3>) · 전기정전(<첨부4>) · 밀폐공간(<첨부5>) · 고소(<첨부6>) · 잠수(<첨부7>)',
   },
   {
     id: 'safety_checklist',
@@ -83,6 +105,8 @@ export interface QuickSamplePreset {
   id: string;
   label: string;
   industry: string;
+  department: string;
+  ptwType: PtwPermitType;
   taskName: string;
   location: string;
   equipmentAndMaterials: string;
@@ -92,8 +116,10 @@ export interface QuickSamplePreset {
 export const QUICK_SAMPLE_PRESETS: QuickSamplePreset[] = [
   {
     id: 'roof-waterproof',
-    label: '옥상 방수·도장',
+    label: '옥상 방수·고소',
     industry: '건설·방수·도장공사',
+    department: '시설안전부',
+    ptwType: 'height',
     taskName: '국제관 옥상 우레탄 방수 도장 및 균열 보수',
     location: '여수세계박람회장 국제관 A동 옥상(높이 18m)',
     equipmentAndMaterials:
@@ -102,8 +128,10 @@ export const QUICK_SAMPLE_PRESETS: QuickSamplePreset[] = [
   },
   {
     id: 'electrical-panel',
-    label: '수변전실 점검',
+    label: '수변전실 정전',
     industry: '전기·통신·소방설비',
+    department: '사업운영부 시설관리파트',
+    ptwType: 'electrical',
     taskName: '특고압 수변전실 VCB 차단기 및 변압기 정기점검',
     location: '박람회장 지하 1층 중앙 전기실',
     equipmentAndMaterials:
@@ -112,12 +140,26 @@ export const QUICK_SAMPLE_PRESETS: QuickSamplePreset[] = [
   },
   {
     id: 'confined-pump',
-    label: '지하 집수정 점검',
+    label: '지하 집수정 밀폐',
     industry: '시설유지보수·관리',
+    department: '사업운영부 시설관리파트',
+    ptwType: 'confined',
     taskName: '지하 우수 집수정 수중펌프 인양 및 배관 보수',
     location: '지하 2층 기계실 우수 집수정(깊이 3.5m)',
     equipmentAndMaterials:
       '복합가스측정기(O₂·H₂S·CO·LEL), 이동식 송풍기, 삼각대·구명줄, 체인블록, 방수 랜턴, 송기마스크',
+    workerCount: 4,
+  },
+  {
+    id: 'hotwork-welding',
+    label: '배관 용접·화기',
+    industry: '기계·배관·용접작업',
+    department: '시설안전부',
+    ptwType: 'hotwork',
+    taskName: '냉각탑 노후 스틸 배관 절단 및 아크 용접 보수',
+    location: '국제관 B동 옥상 냉각탑 기계구역',
+    equipmentAndMaterials:
+      '아크용접기, 산소·LPG 절단기, 불티비산방지포, 분말소화기(3.3kg 2대), 용접보안면, 방진마스크',
     workerCount: 4,
   },
 ];
@@ -135,7 +177,10 @@ export function getDocTypeLabel(docType: GeneratedDocType): string {
   );
 }
 
-export function clampRiskScore(value: unknown, fallback: RiskScoreValue = 2): RiskScoreValue {
+export function clampRiskScore(
+  value: unknown,
+  fallback: RiskScoreValue = 2
+): RiskScoreValue {
   const num = Number(value);
   if (num <= 1) return 1;
   if (num >= 3) return 3;
@@ -157,18 +202,21 @@ export function calculateRiskLevel(
   return { score, grade: '하', actionRequired: false };
 }
 
-export function validateSafetyDocInput(input: Partial<SafetyDocInput>): {
-  ok: true;
-  sanitized: SafetyDocInput;
-} | {
-  ok: false;
-  error: string;
-} {
+export function validateSafetyDocInput(input: Partial<SafetyDocInput>):
+  | {
+      ok: true;
+      sanitized: SafetyDocInput;
+    }
+  | {
+      ok: false;
+      error: string;
+    } {
   const docType = input.docType;
   if (
     docType !== 'risk_assessment' &&
     docType !== 'tbm_log' &&
-    docType !== 'safety_checklist'
+    docType !== 'safety_checklist' &&
+    docType !== 'ptw_permit'
   ) {
     return { ok: false, error: '문서 종류를 선택해 주세요.' };
   }
@@ -178,6 +226,14 @@ export function validateSafetyDocInput(input: Partial<SafetyDocInput>): {
       ? 'photo'
       : 'manual';
 
+  const ptwType: PtwPermitType | undefined =
+    docType === 'ptw_permit'
+      ? isValidPtwPermitType(input.ptwType)
+        ? input.ptwType
+        : 'general'
+      : undefined;
+
+  const department = String(input.department ?? '').trim().slice(0, 60);
   const industry = String(input.industry ?? '').trim().slice(0, 80);
   const taskName = String(input.taskName ?? '').trim().slice(0, 120);
   const location = String(input.location ?? '').trim().slice(0, 120);
@@ -199,7 +255,10 @@ export function validateSafetyDocInput(input: Partial<SafetyDocInput>): {
     for (let i = 0; i < input.hazardPhotos.length; i++) {
       const item = input.hazardPhotos[i];
       if (!item || typeof item !== 'object') {
-        return { ok: false, error: '첨부된 사진 데이터 형식이 올바르지 않습니다.' };
+        return {
+          ok: false,
+          error: '첨부된 사진 데이터 형식이 올바르지 않습니다.',
+        };
       }
       const mimeType = String(item.mimeType ?? '').trim();
       if (!ALLOWED_PHOTO_MIMES.has(mimeType)) {
@@ -262,6 +321,8 @@ export function validateSafetyDocInput(input: Partial<SafetyDocInput>): {
     sanitized: {
       docType,
       assessmentMode,
+      ptwType,
+      department: department || undefined,
       industry,
       taskName,
       location,
@@ -282,7 +343,10 @@ export function validateSafetyDocInput(input: Partial<SafetyDocInput>): {
 export function buildGeneratedDocPdfFileName(
   doc: GeneratedSafetyDocument
 ): string {
-  const typeLabel = getDocTypeLabel(doc.docType);
+  const typeLabel =
+    doc.docType === 'ptw_permit'
+      ? `안전작업허가서_${getPtwPermitMeta(doc.ptw.permitType).shortLabel}`
+      : getDocTypeLabel(doc.docType);
   const safeTask = doc.meta.taskName
     .trim()
     .replace(/[\\/:*?"<>|]/g, '')
@@ -309,6 +373,58 @@ export function createDefaultAttendeeRows(
   }));
 }
 
+export function deriveTbmEducationItems(
+  rawEducation: unknown,
+  safetyRules: string[],
+  ppeItems: string[]
+): TbmEducationRow[] {
+  if (Array.isArray(rawEducation) && rawEducation.length > 0) {
+    const parsed = rawEducation
+      .slice(0, 12)
+      .map((item, idx) => {
+        const rec =
+          typeof item === 'object' && item !== null
+            ? (item as Record<string, unknown>)
+            : {};
+        return {
+          id: `tbm-edu-${idx + 1}`,
+          category: String(rec.category ?? '').trim() || '안전교육',
+          content: String(rec.content ?? '').trim(),
+          remark: String(rec.remark ?? '').trim(),
+        };
+      })
+      .filter((row) => row.content.length > 0);
+    if (parsed.length > 0) return parsed;
+  }
+
+  // Fallback synthesis from safetyRules / ppeItems for older saved docs or minimal AI output
+  const fallback: TbmEducationRow[] = [];
+  if (safetyRules.length > 0) {
+    fallback.push({
+      id: 'tbm-edu-1',
+      category: '작업 전 안전수칙',
+      content: safetyRules.slice(0, 3).join(' / '),
+      remark: '전원 복창 확인',
+    });
+  }
+  if (ppeItems.length > 0) {
+    fallback.push({
+      id: 'tbm-edu-2',
+      category: '개인보호구 착용',
+      content: `필수 착용 보호구 점검: ${ppeItems.join(', ')}`,
+      remark: '착용 상태 확인',
+    });
+  }
+  fallback.push({
+    id: `tbm-edu-${fallback.length + 1}`,
+    category: '비상대응·연락',
+    content:
+      '작업 중 이상징후·위험발견 시 즉시 작업중지 후 박람회장 방재실(061-659-2054) 및 시설안전부 통보',
+    remark: '2인 1조 준수',
+  });
+  return fallback;
+}
+
 export function normalizeGeneratedSafetyDocument(
   raw: unknown,
   input: SafetyDocInput
@@ -319,6 +435,7 @@ export function normalizeGeneratedSafetyDocument(
       : {};
 
   const meta = {
+    department: input.department,
     industry: input.industry,
     taskName: input.taskName,
     location: input.location,
@@ -334,6 +451,7 @@ export function normalizeGeneratedSafetyDocument(
         : {};
 
     const resolvedMeta = {
+      department: meta.department,
       industry:
         meta.industry ||
         String(detected.industry ?? '').trim().slice(0, 80) ||
@@ -372,11 +490,45 @@ export function normalizeGeneratedSafetyDocument(
           rec.afterSeverity,
           Math.min(severity, 2) as RiskScoreValue
         );
+        const hazardFactor =
+          String(rec.hazardFactor ?? '').trim() ||
+          `현장 유해·위험요인 ${idx + 1}`;
+        const subTask =
+          String(rec.subTask ?? '').trim().slice(0, 100) ||
+          `${resolvedMeta.taskName} (${idx + 1}단계)`;
+        const hazardSubFactor =
+          String(rec.hazardSubFactor ?? '').trim().slice(0, 100) ||
+          hazardFactor.slice(0, 32);
+        const combinedText = `${subTask} ${hazardSubFactor} ${hazardFactor}`;
+        const hazardCategory =
+          String(rec.hazardCategory ?? '').trim().slice(0, 40) ||
+          inferHazardCategory(combinedText);
+        const accidentType =
+          String(rec.accidentType ?? '').trim().slice(0, 40) ||
+          inferAccidentOrDiseaseType(combinedText);
+        const legalBasis =
+          String(rec.legalBasis ?? '').trim().slice(0, 100) ||
+          '산업안전보건기준에 관한 규칙';
+        const plannedDate =
+          String(rec.plannedDate ?? '').trim().slice(0, 20) ||
+          resolvedMeta.date;
+        const completedDate = String(rec.completedDate ?? '').trim().slice(0, 20);
+        const manager =
+          String(rec.manager ?? '').trim().slice(0, 40) ||
+          resolvedMeta.department ||
+          '현장담당자';
+        const code =
+          String(rec.code ?? '').trim().slice(0, 20) || `1-${idx + 1}`;
+
         return {
           id: `ra-${idx + 1}`,
-          hazardFactor:
-            String(rec.hazardFactor ?? '').trim() ||
-            `현장 유해·위험요인 ${idx + 1}`,
+          code,
+          subTask,
+          hazardCategory,
+          hazardSubFactor,
+          hazardFactor,
+          accidentType,
+          legalBasis,
           currentMeasure:
             String(rec.currentMeasure ?? '').trim() || '현재 안전조치 확인 필요',
           frequency,
@@ -386,6 +538,9 @@ export function normalizeGeneratedSafetyDocument(
             '공학적·관리적 위험성 감소대책 보완 필요',
           afterFrequency,
           afterSeverity,
+          plannedDate,
+          completedDate,
+          manager,
         };
       });
 
@@ -405,10 +560,14 @@ export function normalizeGeneratedSafetyDocument(
           : 'manual',
       title:
         String(obj.title ?? '').trim() ||
-        `${resolvedMeta.taskName} 위험성평가표`,
+        `${resolvedMeta.taskName} 위험성평가 실시 보고서`,
       guidelineReference:
         String(obj.guidelineReference ?? '').trim() ||
-        '고용노동부 고시 「사업장 위험성평가에 관한 지침」 (빈도·강도 3×3법)',
+        '고용노동부 고시 「사업장 위험성평가에 관한 지침」 (<붙임 1~3> 공식 양식)',
+      assessorName: String(obj.assessorName ?? '').trim().slice(0, 60),
+      inspectionTarget:
+        String(obj.inspectionTarget ?? '').trim().slice(0, 120) ||
+        `${resolvedMeta.location} — ${resolvedMeta.taskName}`,
       meta: resolvedMeta,
       overview:
         String(obj.overview ?? '').trim() ||
@@ -434,6 +593,7 @@ export function normalizeGeneratedSafetyDocument(
           String(rec.hazard ?? '').trim() || `주요 위험요인 ${idx + 1}`,
         countermeasure:
           String(rec.countermeasure ?? '').trim() || '현장 안전대책 확인',
+        checker: String(rec.checker ?? '').trim() || '작업책임자',
       };
     });
 
@@ -450,6 +610,12 @@ export function normalizeGeneratedSafetyDocument(
           .filter(Boolean)
           .slice(0, 10)
       : [];
+
+    const educationItems = deriveTbmEducationItems(
+      obj.educationItems,
+      safetyRules,
+      ppeItems
+    );
 
     const rawQa = Array.isArray(obj.qaItems) ? obj.qaItems : [];
     const qaItems: TbmQaRow[] = rawQa.slice(0, 6).map((item, idx) => {
@@ -470,20 +636,44 @@ export function normalizeGeneratedSafetyDocument(
           .filter(Boolean)
       : undefined;
 
+    const department =
+      input.department?.trim() ||
+      String(obj.department ?? '').trim().slice(0, 60) ||
+      '시설안전부';
+
     const doc: TbmLogDoc = {
       docType: 'tbm_log',
       title:
         String(obj.title ?? '').trim() ||
-        `${input.taskName} TBM(작업 전 안전점검회의) 일지`,
-      meta,
+        '작업 전 안전점검회의(TBM) 일지',
+      department,
+      meta: { ...meta, department },
       workSummary:
         String(obj.workSummary ?? '').trim() ||
         `${input.location}에서 ${input.workerCount}명이 ${input.equipmentAndMaterials}을(를) 사용하여 ${input.taskName}을(를) 실시함.`,
       hazards,
+      educationItems,
       safetyRules,
       ppeItems,
       qaItems,
       attendees: createDefaultAttendeeRows(input.workerCount, suggestedRoles),
+      approvalLine: 'two_step',
+      disclaimer: AI_DRAFT_DISCLAIMER,
+    };
+    return doc;
+  }
+
+  if (input.docType === 'ptw_permit') {
+    const ptw = mergePtwDraftWithOfficialTemplate(obj, input);
+    const ptwMeta = getPtwPermitMeta(ptw.permitType);
+    const doc: PtwPermitDoc = {
+      docType: 'ptw_permit',
+      title:
+        String(obj.title ?? '').trim() ||
+        `${ptwMeta.formTitle} — ${input.taskName}`,
+      meta: { ...meta, department: ptw.applicantDept },
+      ptw,
+      approvalLine: 'two_step',
       disclaimer: AI_DRAFT_DISCLAIMER,
     };
     return doc;

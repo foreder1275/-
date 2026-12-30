@@ -185,6 +185,9 @@ service cloud.firestore {
           'assessmentMode',
           'title',
           'guidelineReference',
+          'department',
+          'assessorName',
+          'inspectionTarget',
           'industry',
           'taskName',
           'location',
@@ -198,20 +201,25 @@ service cloud.firestore {
           'photoFindings',
           'riskRows',
           'tbmHazards',
+          'tbmEducationItems',
           'safetyRules',
           'ppeItems',
           'qaItems',
           'attendees',
           'checklistRows',
+          'ptwData',
           'createdAt',
           'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.ownerUid)
-        && data.docType is string && data.docType in ['risk_assessment', 'tbm_log', 'safety_checklist']
+        && data.docType is string && data.docType in ['risk_assessment', 'tbm_log', 'safety_checklist', 'ptw_permit']
         && data.assessmentMode is string && data.assessmentMode in ['manual', 'photo']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
         && data.guidelineReference is string && data.guidelineReference.size() <= 200
+        && (!('department' in data) || (data.department is string && data.department.size() <= 60))
+        && (!('assessorName' in data) || (data.assessorName is string && data.assessorName.size() <= 60))
+        && (!('inspectionTarget' in data) || (data.inspectionTarget is string && data.inspectionTarget.size() <= 120))
         && data.industry is string && data.industry.size() <= 80
         && data.taskName is string && data.taskName.size() >= 1 && data.taskName.size() <= 120
         && data.location is string && data.location.size() <= 120
@@ -228,6 +236,7 @@ service cloud.firestore {
         && (data.riskRows.size() == 0 || data.riskRows[0] is map)
         && data.tbmHazards is list && data.tbmHazards.size() <= 20
         && (data.tbmHazards.size() == 0 || data.tbmHazards[0] is map)
+        && (!('tbmEducationItems' in data) || (data.tbmEducationItems is list && data.tbmEducationItems.size() <= 20 && (data.tbmEducationItems.size() == 0 || data.tbmEducationItems[0] is map)))
         && data.safetyRules is list && data.safetyRules.size() <= 20
         && (data.safetyRules.size() == 0 || (data.safetyRules[0] is string && data.safetyRules[0].size() <= 300))
         && data.ppeItems is list && data.ppeItems.size() <= 20
@@ -238,6 +247,7 @@ service cloud.firestore {
         && (data.attendees.size() == 0 || data.attendees[0] is map)
         && data.checklistRows is list && data.checklistRows.size() <= 40
         && (data.checklistRows.size() == 0 || data.checklistRows[0] is map)
+        && (!('ptwData' in data) || data.ptwData == null || (data.ptwData is map && data.ptwData.size() <= 60))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -424,6 +434,9 @@ service cloud.firestore {
           'assessmentMode',
           'title',
           'guidelineReference',
+          'department',
+          'assessorName',
+          'inspectionTarget',
           'industry',
           'taskName',
           'location',
@@ -437,11 +450,13 @@ service cloud.firestore {
           'photoFindings',
           'riskRows',
           'tbmHazards',
+          'tbmEducationItems',
           'safetyRules',
           'ppeItems',
           'qaItems',
           'attendees',
           'checklistRows',
+          'ptwData',
           'updatedAt'
         ]);
 

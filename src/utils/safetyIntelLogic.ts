@@ -1,7 +1,9 @@
 import type {
   FieldSafetyAlert,
+  KoshaAccidentAttachment,
   KoshaAccidentCase,
   KoshaLawSearchItem,
+  KoshaSmartSearchItem,
   KosisAccidentStatRow,
   SafetyAlertSeverity,
 } from '../types/safetyIntel';
@@ -26,10 +28,21 @@ export const KOSHA_BUSINESS_OPTIONS = [
 ] as const;
 
 export const KOSHA_LAW_CATEGORIES = [
-  { id: 'all', label: '전체' },
-  { id: 'law', label: '산안법·중대재해법' },
-  { id: 'rule', label: '안전보건기준규칙·고시' },
   { id: 'guide', label: 'KOSHA GUIDE' },
+] as const;
+
+export const KOSHA_SMART_LAW_CATEGORIES = [
+  { id: '0', label: '전체' },
+  { id: '1', label: '산업안전보건법' },
+  { id: '2', label: '산안법 시행령' },
+  { id: '3', label: '산안법 시행규칙' },
+  { id: '4', label: '안전보건기준규칙' },
+  { id: '5', label: '고시·훈령·예규' },
+  { id: '8', label: '중대재해처벌법' },
+  { id: '9', label: '중처법 시행령' },
+  { id: '11', label: '취업제한규칙' },
+  { id: '7', label: 'KOSHA GUIDE(조문)' },
+  { id: '6', label: '안전보건 미디어' },
 ] as const;
 
 export const KOSHA_SMART_KEYWORDS = [
@@ -37,10 +50,10 @@ export const KOSHA_SMART_KEYWORDS = [
   '밀폐공간',
   '화기작업',
   '잠수작업',
-  '추락방지',
-  '개인보호구',
+  '추락',
+  '보호구',
+  '사다리',
   '위험성평가',
-  '안전보건관리비',
 ] as const;
 
 const SEVERITY_RANK: Record<SafetyAlertSeverity, number> = {
@@ -90,6 +103,137 @@ export function sanitizeHttpUrl(raw: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+export function sanitizeKoshaAttachmentUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('//')) return null;
+  if (trimmed.startsWith('/')) {
+    try {
+      const resolved = new URL(trimmed, 'https://portal.kosha.or.kr');
+      if (
+        resolved.protocol === 'https:' &&
+        resolved.origin === 'https://portal.kosha.or.kr'
+      ) {
+        return resolved.toString();
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  return sanitizeHttpUrl(trimmed);
+}
+
+export function extractFileExtension(fileName: string): string {
+  const cleaned = fileName.trim();
+  const lastDot = cleaned.lastIndexOf('.');
+  if (lastDot <= 0 || lastDot === cleaned.length - 1) return '';
+  const ext = cleaned.slice(lastDot + 1).toUpperCase();
+  return /^[A-Z0-9]{1,6}$/.test(ext) ? ext : '';
+}
+
+const ALLOWED_KOSHA_FILE_HOSTS = new Set([
+  'portal.kosha.or.kr',
+  'www.kosha.or.kr',
+  'kosha.or.kr',
+]);
+
+export function isAllowedKoshaFileUrl(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return false;
+    }
+    if (parsed.username || parsed.password) return false;
+    const hostname = parsed.hostname.toLowerCase();
+    return ALLOWED_KOSHA_FILE_HOSTS.has(hostname);
+  } catch {
+    return false;
+  }
+}
+
+export type AttachmentPreviewKind = 'pdf' | 'image' | 'download_only';
+
+const PREVIEWABLE_IMAGE_EXTS = new Set(['PNG', 'JPG', 'JPEG', 'GIF', 'WEBP']);
+
+export function classifyAttachmentPreviewType(
+  fileName: string,
+  fileExtension?: string
+): AttachmentPreviewKind {
+  const ext = (fileExtension || extractFileExtension(fileName)).toUpperCase();
+  if (ext === 'PDF') return 'pdf';
+  if (PREVIEWABLE_IMAGE_EXTS.has(ext)) return 'image';
+  return 'download_only';
+}
+
+export function buildKoshaAttachmentProxyUrl(
+  boardNo: string,
+  attachmentIndex: number,
+  options?: { download?: boolean }
+): string {
+  const base = `/api/safety-intel/accidents/${encodeURIComponent(
+    boardNo
+  )}/attachments/${Math.max(0, Math.floor(attachmentIndex))}/file`;
+  return options?.download ? `${base}?download=1` : base;
+}
+
+const KOSHA_GUIDE_FIELD_LABELS: Record<string, string> = {
+  A: '작업환경측정·분석',
+  C: '건설안전',
+  D: '시스템·설계안전',
+  E: '전기안전',
+  G: '안전일반',
+  H: '산업보건',
+  M: '기계안전',
+  P: '화공·공정안전',
+  W: '산업위생',
+  X: '안전경영·리스크',
+};
+
+export function inferKoshaGuideFieldLabel(guideNo: string): string {
+  const prefix = guideNo.trim().toUpperCase().match(/^([A-Z])(?:-|$)/)?.[1];
+  if (prefix && KOSHA_GUIDE_FIELD_LABELS[prefix]) {
+    return `KOSHA GUIDE · ${KOSHA_GUIDE_FIELD_LABELS[prefix]}`;
+  }
+  return 'KOSHA GUIDE';
+}
+
+export function isKoshaGuideCodeQuery(query: string): boolean {
+  return /^[A-Za-z]-\d+(?:-\d+)?$/.test(query.trim());
+}
+
+export function buildKoshaGuideFileProxyUrl(
+  guideNo: string,
+  options?: { download?: boolean }
+): string {
+  const base = `/api/safety-intel/kosha-guide/${encodeURIComponent(
+    guideNo.trim()
+  )}/file`;
+  return options?.download ? `${base}?download=1` : base;
+}
+
+const KOSHA_SMART_CATEGORY_LABEL_MAP: Record<string, string> = {
+  '0': '전체',
+  '1': '산업안전보건법',
+  '2': '산업안전보건법 시행령',
+  '3': '산업안전보건법 시행규칙',
+  '4': '산업안전보건기준에 관한 규칙',
+  '5': '고시·훈령·예규',
+  '6': '안전보건 미디어',
+  '7': 'KOSHA GUIDE',
+  '8': '중대재해처벌법',
+  '9': '중대재해처벌법 시행령',
+  '11': '유해·위험작업 취업제한규칙',
+};
+
+export function getKoshaSmartCategoryLabel(code: string): string {
+  const key = code.trim();
+  return KOSHA_SMART_CATEGORY_LABEL_MAP[key] ?? '안전보건 법령·자료';
 }
 
 export function interpretWmoWeatherCode(code: number | null): string {
@@ -349,8 +493,12 @@ function getStringField(
   obj: Record<string, unknown>,
   keys: string[]
 ): string {
+  const lowerMap = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(obj)) {
+    lowerMap.set(k.toLowerCase(), v);
+  }
   for (const key of keys) {
-    const val = obj[key];
+    const val = obj[key] ?? lowerMap.get(key.toLowerCase());
     if (typeof val === 'string' && val.trim().length > 0) {
       return stripHtmlTags(val);
     }
@@ -359,6 +507,30 @@ function getStringField(
     }
   }
   return '';
+}
+
+function extractDateFromAccidentSummary(summary: string): string {
+  const match = summary.match(/(20\d{2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{1,2}|00|\.+)?/);
+  if (!match) return '';
+  const year = match[1];
+  const month = match[2].padStart(2, '0');
+  const dayRaw = (match[3] ?? '').replace(/\./g, '').trim();
+  if (dayRaw && dayRaw !== '00' && /^\d{1,2}$/.test(dayRaw)) {
+    return `${year}-${month}-${dayRaw.padStart(2, '0')}`;
+  }
+  return `${year}-${month}`;
+}
+
+function deriveTitleFromSummary(summary: string, fallbackIndex: number): string {
+  if (!summary) return `국내 재해사례 #${fallbackIndex + 1}`;
+  const stripped = summary
+    .replace(
+      /^20\d{2}\s*\.\s*\d{1,2}\s*\.\s*(?:\d{1,2}|00)?\.?\s*(?:\([월화수목금토일]\))?\s*(?:\d{1,2}\s*[:시]\s*\d{1,2}\s*분?경?)?\s*/i,
+      ''
+    )
+    .trim();
+  const base = stripped || summary;
+  return base.length > 72 ? `${base.slice(0, 72).trim()}…` : base;
 }
 
 function extractItemsArrayFromDataGoKrJson(raw: unknown): {
@@ -417,27 +589,45 @@ export function parseKoshaAccidentsPayload(
   }
 
   const items: KoshaAccidentCase[] = rawItems.map((row, idx) => {
-    const title =
-      getStringField(row, ['title', 'sj', 'boardTitle', 'caseTitle', 'name']) ||
-      `재해사례 #${idx + 1}`;
-    const industry =
-      getStringField(row, ['business', 'induty', 'category', 'upjong', 'boardNm']) ||
-      '국내 재해사례';
-    const publishedDate = getStringField(row, [
-      'regDt',
-      'registDe',
-      'date',
-      'occrDe',
-      'createDate',
-    ]);
     const summary = getStringField(row, [
       'content',
+      'contents',
       'cn',
       'summary',
       'outline',
       'accidentOutline',
       'dc',
     ]);
+    const rawTitle = getStringField(row, [
+      'title',
+      'keyword',
+      'subject',
+      'sj',
+      'boardTitle',
+      'board_title',
+      'medTitle',
+      'accTitle',
+      'caseTitle',
+      'nttSj',
+      'bbsSj',
+      'name',
+    ]);
+    const title = rawTitle || deriveTitleFromSummary(summary, idx);
+    const industry =
+      getStringField(row, ['business', 'induty', 'category', 'upjong', 'boardNm']) ||
+      '국내 재해사례';
+    const publishedDate =
+      getStringField(row, [
+        'regDt',
+        'regDate',
+        'reg_dt',
+        'registDe',
+        'frstRegisterPnttm',
+        'date',
+        'occrDe',
+        'createDate',
+        'wdate',
+      ]) || extractDateFromAccidentSummary(summary);
     const cause = getStringField(row, ['cause', 'occrCause', 'accidentCause']);
     const prevention = getStringField(row, [
       'prevention',
@@ -445,11 +635,38 @@ export function parseKoshaAccidentsPayload(
       'countermeasure',
     ]);
     const detailUrl = sanitizeHttpUrl(
-      getStringField(row, ['url', 'link', 'detailUrl', 'boardUrl'])
+      getStringField(row, [
+        'url',
+        'link',
+        'detailUrl',
+        'boardUrl',
+        'filepath',
+        'filePath',
+        'fileUrl',
+        'atchFileUrl',
+      ])
     );
 
+    const boardNo = getStringField(row, [
+      'boardno',
+      'boardNo',
+      'board_no',
+      'seq',
+      'id',
+      'no',
+    ]);
+    const rawAttachCount = Number(
+      getStringField(row, ['atcflcnt', 'atchFileCnt', 'attachCount', 'fileCnt'])
+    );
+    const attachmentCount =
+      Number.isFinite(rawAttachCount) && rawAttachCount > 0
+        ? Math.floor(rawAttachCount)
+        : 0;
+
     return {
-      id: getStringField(row, ['seq', 'id', 'boardNo', 'no']) || `kosha-case-${idx + 1}`,
+      id: boardNo || `kosha-case-${idx + 1}`,
+      boardNo,
+      attachmentCount,
       title,
       industry,
       publishedDate,
@@ -461,6 +678,69 @@ export function parseKoshaAccidentsPayload(
   });
 
   return { items, totalCount };
+}
+
+export function parseKoshaAttachmentsPayload(
+  rawText: string,
+  fallbackBoardNo = ''
+): { items: KoshaAccidentAttachment[]; totalCount: number } {
+  const trimmed = rawText.trim();
+  let rawItems: Record<string, unknown>[] = [];
+  let totalCount = 0;
+
+  if (trimmed.startsWith('<')) {
+    rawItems = extractXmlItems(trimmed, 'item');
+    totalCount = extractXmlTotalCount(trimmed) || rawItems.length;
+  } else {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      const extracted = extractItemsArrayFromDataGoKrJson(parsed);
+      rawItems = extracted.items;
+      totalCount = extracted.totalCount;
+    } catch {
+      return { items: [], totalCount: 0 };
+    }
+  }
+
+  const items: KoshaAccidentAttachment[] = [];
+  for (let idx = 0; idx < rawItems.length; idx += 1) {
+    const row = rawItems[idx];
+    const boardNo =
+      getStringField(row, ['boardno', 'boardNo', 'board_no']) || fallbackBoardNo;
+    const rawPath = getStringField(row, [
+      'filepath',
+      'filePath',
+      'fileUrl',
+      'atchFileUrl',
+      'downloadUrl',
+      'url',
+    ]);
+    const fileUrl = sanitizeKoshaAttachmentUrl(rawPath);
+    const fileName =
+      getStringField(row, [
+        'filenm',
+        'fileNm',
+        'fileName',
+        'atchFileNm',
+        'orignlFileNm',
+        'name',
+      ]) || (fileUrl ? `첨부파일 #${idx + 1}` : '');
+
+    if (!fileName && !fileUrl) continue;
+
+    items.push({
+      id: `${boardNo || 'attach'}-${idx + 1}`,
+      boardNo,
+      fileName,
+      fileUrl,
+      fileExtension: extractFileExtension(fileName),
+    });
+  }
+
+  return {
+    items,
+    totalCount: totalCount > 0 ? totalCount : items.length,
+  };
 }
 
 export function parseKoshaLawSearchPayload(
@@ -485,14 +765,42 @@ export function parseKoshaLawSearchPayload(
   }
 
   const items: KoshaLawSearchItem[] = rawItems.map((row, idx) => {
+    const guideNo = getStringField(row, [
+      'techGdlnNo',
+      'tech_gdln_no',
+      'guideNo',
+      'joNo',
+    ]);
     const title =
-      getStringField(row, ['title', 'lawNm', 'docTitle', 'sj', 'joTitle', 'name']) ||
-      `검색 결과 #${idx + 1}`;
+      getStringField(row, [
+        'techGdlnNm',
+        'tech_gdln_nm',
+        'title',
+        'lawNm',
+        'docTitle',
+        'sj',
+        'joTitle',
+        'name',
+      ]) || `KOSHA GUIDE #${idx + 1}`;
+    const publishedDate = getStringField(row, [
+      'techGdlnOfancYmd',
+      'ofancYmd',
+      'regDt',
+      'pubDate',
+    ]);
     const category =
       getStringField(row, ['category', 'cateNm', 'lawType', 'gubun', 'typeNm']) ||
-      '안전보건 법령·지침';
-    const lawName = getStringField(row, ['lawNm', 'lawName', 'mstNm', 'sourceNm']);
-    const articleTitle = getStringField(row, ['joNo', 'joTitle', 'article', 'clause']);
+      (guideNo ? inferKoshaGuideFieldLabel(guideNo) : 'KOSHA GUIDE');
+    const lawName = getStringField(row, [
+      'techGdlnNm',
+      'lawNm',
+      'lawName',
+      'mstNm',
+      'sourceNm',
+    ]);
+    const articleTitle =
+      guideNo ||
+      getStringField(row, ['joNo', 'joTitle', 'article', 'clause']);
     const snippet = getStringField(row, [
       'content',
       'highlight',
@@ -501,22 +809,166 @@ export function parseKoshaLawSearchPayload(
       'joContent',
       'desc',
     ]);
-    const detailUrl = sanitizeHttpUrl(
-      getStringField(row, ['url', 'link', 'detailUrl', 'lawUrl'])
+    const detailUrl = sanitizeKoshaAttachmentUrl(
+      getStringField(row, [
+        'fileDownloadUrl',
+        'file_download_url',
+        'url',
+        'link',
+        'detailUrl',
+        'lawUrl',
+      ])
     );
 
     return {
-      id: getStringField(row, ['id', 'docId', 'seq', 'lawId']) || `kosha-law-${idx + 1}`,
+      id:
+        guideNo ||
+        getStringField(row, ['id', 'docId', 'seq', 'lawId']) ||
+        `kosha-guide-${idx + 1}`,
+      guideNo,
       category,
       title,
       lawName: lawName || title,
       articleTitle,
+      publishedDate,
       snippet,
       detailUrl,
     };
   });
 
   return { items, totalCount };
+}
+
+function stripSmartContentPreservingNewlines(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export function parseKoshaSmartSearchPayload(
+  rawText: string,
+  requestedCategory = '0'
+): {
+  items: KoshaSmartSearchItem[];
+  totalCount: number;
+  categoryCounts: Record<string, number>;
+  associatedWords: string[];
+} {
+  const trimmed = rawText.trim();
+  const categoryCounts: Record<string, number> = {};
+  let associatedWords: string[] = [];
+  let rawItems: Record<string, unknown>[] = [];
+  let totalCount = 0;
+
+  if (trimmed.startsWith('<')) {
+    rawItems = extractXmlItems(trimmed, 'item');
+    totalCount = extractXmlTotalCount(trimmed) || rawItems.length;
+  } else {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      const response = (parsed.response ?? parsed) as Record<string, unknown>;
+      const body = (response.body ?? response) as Record<string, unknown>;
+
+      totalCount = Number(body.totalCount ?? 0) || 0;
+
+      const rawCounts = body.categorycount;
+      if (rawCounts && typeof rawCounts === 'object' && !Array.isArray(rawCounts)) {
+        for (const [k, v] of Object.entries(rawCounts as Record<string, unknown>)) {
+          const n = Number(v);
+          if (Number.isFinite(n) && n >= 0) {
+            categoryCounts[k] = Math.floor(n);
+          }
+        }
+      }
+
+      const rawAssoc = body.associated_word;
+      if (Array.isArray(rawAssoc)) {
+        associatedWords = rawAssoc
+          .map((w) => stripHtmlTags(String(w ?? '')))
+          .filter((w) => w.length > 0)
+          .slice(0, 10);
+      } else if (typeof rawAssoc === 'string' && rawAssoc.trim()) {
+        associatedWords = rawAssoc
+          .split(/[,\s]+/)
+          .map((w) => stripHtmlTags(w))
+          .filter((w) => w.length > 0)
+          .slice(0, 10);
+      }
+
+      const extracted = extractItemsArrayFromDataGoKrJson(parsed);
+      const rawMedia = Array.isArray(body.total_media)
+        ? body.total_media.filter(
+            (x): x is Record<string, unknown> => Boolean(x && typeof x === 'object')
+          )
+        : [];
+
+      if (requestedCategory === '6') {
+        rawItems = extracted.items.length > 0 ? extracted.items : rawMedia;
+      } else {
+        rawItems = extracted.items.length > 0 ? extracted.items : rawMedia;
+      }
+      if (totalCount === 0) {
+        totalCount = extracted.totalCount || rawItems.length;
+      }
+    } catch {
+      return { items: [], totalCount: 0, categoryCounts: {}, associatedWords: [] };
+    }
+  }
+
+  const items: KoshaSmartSearchItem[] = rawItems.map((row, idx) => {
+    const categoryCode =
+      getStringField(row, ['category', 'cateCode']) || requestedCategory || '0';
+    const title =
+      getStringField(row, ['title', 'sj', 'docTitle', 'lawNm']) ||
+      `검색 결과 #${idx + 1}`;
+    const rawContent =
+      typeof row.content === 'string' && row.content.trim()
+        ? row.content
+        : typeof row.highlight_content === 'string'
+        ? row.highlight_content
+        : '';
+    const content = stripSmartContentPreservingNewlines(rawContent);
+    const keyword = getStringField(row, ['keyword']);
+    const mediaStyle = getStringField(row, ['media_style', 'mediaStyle']);
+    const fileUrl = sanitizeKoshaAttachmentUrl(
+      getStringField(row, ['filepath', 'filePath', 'url', 'link'])
+    );
+    const rawScore = Number(row.score);
+    const score = Number.isFinite(rawScore) ? rawScore : null;
+
+    return {
+      id:
+        getStringField(row, ['doc_id', 'docId', 'id']) ||
+        `smart-law-${categoryCode}-${idx + 1}`,
+      categoryCode,
+      categoryLabel: getKoshaSmartCategoryLabel(categoryCode),
+      title,
+      content,
+      keyword,
+      mediaStyle,
+      fileUrl,
+      score,
+    };
+  });
+
+  return {
+    items,
+    totalCount: totalCount > 0 ? totalCount : items.length,
+    categoryCounts,
+    associatedWords,
+  };
 }
 
 export function parseKosisStatsPayload(raw: unknown): KosisAccidentStatRow[] {
@@ -547,4 +999,89 @@ export function parseKosisStatsPayload(raw: unknown): KosisAccidentStatRow[] {
   }
 
   return rows;
+}
+
+const PREFERRED_KOSIS_METRICS = [
+  '재해자수',
+  '사망자수',
+  '재해율',
+  '사망만인율',
+  '근로자수',
+  '사업장수',
+] as const;
+
+const TOTAL_CATEGORY_NAMES = new Set(['총계', '전체', '합계', '계']);
+
+export interface KosisSummaryData {
+  periods: string[];
+  latestPeriod: string | null;
+  availableMetrics: string[];
+  headlineMetrics: KosisAccidentStatRow[];
+}
+
+export function summarizeKosisStats(rows: KosisAccidentStatRow[]): KosisSummaryData {
+  const periodSet = new Set<string>();
+  const metricSet = new Set<string>();
+
+  for (const row of rows) {
+    if (row.period) periodSet.add(row.period);
+    if (row.itemName) metricSet.add(row.itemName);
+  }
+
+  const periods = Array.from(periodSet).sort((a, b) => b.localeCompare(a));
+  const latestPeriod = periods[0] ?? null;
+
+  const preferredPresent = PREFERRED_KOSIS_METRICS.filter((m) => metricSet.has(m));
+  const remainingMetrics = Array.from(metricSet).filter(
+    (m) => !(PREFERRED_KOSIS_METRICS as readonly string[]).includes(m)
+  );
+  const availableMetrics = [...preferredPresent, ...remainingMetrics];
+
+  const headlineMetrics: KosisAccidentStatRow[] = [];
+  if (latestPeriod) {
+    const headlineOrder = ['재해자수', '사망자수', '재해율', '사망만인율'];
+    for (const metric of headlineOrder) {
+      const found = rows.find(
+        (r) =>
+          r.period === latestPeriod &&
+          r.itemName === metric &&
+          TOTAL_CATEGORY_NAMES.has(r.category)
+      );
+      if (found) headlineMetrics.push(found);
+    }
+  }
+
+  return {
+    periods,
+    latestPeriod,
+    availableMetrics,
+    headlineMetrics,
+  };
+}
+
+export function getKosisYearlyTrend(
+  rows: KosisAccidentStatRow[],
+  itemName: string
+): KosisAccidentStatRow[] {
+  return rows
+    .filter((r) => r.itemName === itemName && TOTAL_CATEGORY_NAMES.has(r.category))
+    .sort((a, b) => a.period.localeCompare(b.period));
+}
+
+export function getKosisIndustryRanking(
+  rows: KosisAccidentStatRow[],
+  itemName: string,
+  period: string,
+  limit = 10
+): KosisAccidentStatRow[] {
+  return rows
+    .filter(
+      (r) =>
+        r.itemName === itemName &&
+        r.period === period &&
+        !TOTAL_CATEGORY_NAMES.has(r.category) &&
+        r.value > 0
+    )
+    .sort((a, b) => b.value - a.value)
+    .slice(0, limit);
 }

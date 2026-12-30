@@ -21,7 +21,7 @@ export function SafetyIntelView() {
         </h1>
         <p className="text-sm text-slate-600">
           여수 박람회장 실시간 기상·작업환경 경보, KOSIS·안전보건공단 산재통계 및 국내 재해사례,
-          안전보건법령 스마트검색을 한 곳에서 조회합니다.
+          안전보건법령 및 코샤가이드(KOSHA GUIDE) 검색을 한 곳에서 조회합니다.
         </p>
       </div>
 
@@ -73,7 +73,7 @@ export function SafetyIntelView() {
           }`}
         >
           <BookMarked className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>법령 스마트검색</span>
+          <span>안전보건법령 및 코샤가이드 검색</span>
         </button>
       </div>
 

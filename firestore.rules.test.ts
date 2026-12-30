@@ -65,4 +65,11 @@ test('Dirty Dozen #6-#12: enforces PII isolation, approval gate, strict timestam
   assert.ok(rulesContent.includes(`data.memo.size() <= ${blueprint.entities.OrderChecklistDoc.properties.memo.maxLength}`));
   assert.ok(rulesContent.includes(`data.summaryText.size() <= ${blueprint.entities.SafetyDocRecord.properties.summaryText.maxLength}`));
   assert.ok(rulesContent.includes(`data.overallNote.size() <= ${blueprint.entities.SafetyDocRecord.properties.overallNote.maxLength}`));
+  assert.ok(rulesContent.includes(`data.department.size() <= ${blueprint.entities.SafetyDocRecord.properties.department.maxLength}`));
+  assert.ok(rulesContent.includes(`data.assessorName.size() <= ${blueprint.entities.SafetyDocRecord.properties.assessorName.maxLength}`));
+  assert.ok(rulesContent.includes(`data.inspectionTarget.size() <= ${blueprint.entities.SafetyDocRecord.properties.inspectionTarget.maxLength}`));
+  assert.ok(blueprint.entities.SafetyDocRecord.properties.docType.enum.includes('ptw_permit'));
+  assert.match(rulesContent, /'ptw_permit'/);
+  assert.match(rulesContent, /data\.tbmEducationItems is list && data\.tbmEducationItems\.size\(\) <= 20/);
+  assert.match(rulesContent, /data\.ptwData is map && data\.ptwData\.size\(\) <= 60/);
 });

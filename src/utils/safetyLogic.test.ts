@@ -7,10 +7,19 @@ import {
   SAFETY_DOCUMENTS,
 } from '../data/documents';
 import {
+  ACCIDENT_CHART_PAGE_COUNT,
+  ACCIDENT_CHART_PDF_URL,
+  AGENCY_CONTACTS,
+  COMMAND_CONTACTS,
+  CONTRACTOR_CONTACTS,
   EMERGENCY_CONTACTS,
+  EMERGENCY_ROLE_DUTIES,
   FAQ_ITEMS,
+  INCIDENT_PROCEDURE_MATRIX,
   INCIDENT_RESPONSE_STEPS,
+  INITIAL_REPORT_CHECKLIST,
   INITIAL_SEED_CHECKLISTS,
+  TENANT_FACILITY_CONTACTS,
 } from '../data/faqAndContacts';
 import {
   filterFormTemplates,
@@ -474,12 +483,13 @@ test('Official 4 departments are registered and no legacy department names remai
   );
   assert.deepEqual(yemcNames, [
     '시설안전부',
-    '당직실 (야간·휴일)',
+    '사업운영부 (시설관리 파트)',
+    '(야간·휴일) 당직',
     '박람회장 방재실',
   ]);
 
   const ygpaContacts = EMERGENCY_CONTACTS.filter((c) => c.category === 'ygpa');
-  assert.equal(ygpaContacts.length, 2);
+  assert.equal(ygpaContacts.length, 3);
   assert.deepEqual(ygpaContacts[0].phones, [
     '061-797-4548',
     '061-797-4563',
@@ -489,7 +499,12 @@ test('Official 4 departments are registered and no legacy department names remai
   const coastGuard = EMERGENCY_CONTACTS.find(
     (c) => c.id === 'contact-yeosu-coastguard'
   );
-  assert.deepEqual(coastGuard?.phones, ['061-840-2442', '061-840-2342']);
+  assert.deepEqual(coastGuard?.phones, [
+    '119',
+    '061-840-2442',
+    '061-840-2000',
+    '061-840-2600',
+  ]);
 
   const moel = EMERGENCY_CONTACTS.find((c) => c.id === 'contact-moel');
   assert.equal(moel?.name, '고용노동부 여수지청 산재예방감독과');
@@ -497,6 +512,87 @@ test('Official 4 departments are registered and no legacy department names remai
 
   const kosha = EMERGENCY_CONTACTS.find((c) => c.id === 'contact-kosha');
   assert.equal(kosha?.role, '위험성평가 기술지원 및 밀폐공간 장비 대여 등');
+});
+
+test('Revised YGPA-YEMC accident situation management chart, directory, procedures, duties, and 4-page PDF are complete and consistent', () => {
+  assert.equal(
+    ACCIDENT_CHART_PDF_URL,
+    '/assets/aistudio/_______________________1bbc97b3.pdf'
+  );
+  assert.equal(ACCIDENT_CHART_PAGE_COUNT, 4);
+  const chartDiskPath = `public${ACCIDENT_CHART_PDF_URL}`;
+  assert.equal(fs.existsSync(chartDiskPath), true, 'Revised chart PDF must exist on disk');
+  assert.equal(
+    fs.readFileSync(chartDiskPath).subarray(0, 5).toString('ascii'),
+    '%PDF-'
+  );
+
+  // 2-1. Command contacts: 4 YGPA 본사 + 3 YGPA 해양복합사업단 + 9 YEMC = 16
+  assert.equal(COMMAND_CONTACTS.length, 16);
+  assert.equal(
+    COMMAND_CONTACTS.filter((c) => c.orgGroup === 'YGPA (본사)').length,
+    4
+  );
+  assert.equal(
+    COMMAND_CONTACTS.filter((c) => c.orgGroup === 'YGPA (해양복합사업단)').length,
+    3
+  );
+  assert.equal(
+    COMMAND_CONTACTS.filter((c) => c.orgGroup === 'YEMC').length,
+    9
+  );
+  const yemcCeo = COMMAND_CONTACTS.find((c) => c.id === 'cmd-yemc-ceo');
+  assert.equal(yemcCeo?.personName, '김우석');
+  assert.equal(yemcCeo?.mobilePhone, '010-5622-6705');
+  const ygpaPrimary = COMMAND_CONTACTS.find(
+    (c) => c.id === 'cmd-ygpa-marine-safety'
+  );
+  assert.equal(ygpaPrimary?.personName, '손우현');
+  assert.deepEqual(ygpaPrimary?.officePhones, ['061-797-4548', '061-797-4563']);
+
+  // 2-2. Contractors (3 companies incl. 24h control center) + 1 partner (Kakao Mobility) = 5 entries
+  assert.equal(CONTRACTOR_CONTACTS.length, 5);
+  assert.equal(
+    CONTRACTOR_CONTACTS.some(
+      (c) => c.companyName === '카카오모빌리티' && c.managerName === '이광영 팀장'
+    ),
+    true
+  );
+  assert.equal(
+    CONTRACTOR_CONTACTS.some(
+      (c) =>
+        c.isControlCenter &&
+        c.officePhones.some((p) => p.number === '061-659-2054')
+    ),
+    true
+  );
+
+  // 2-3. 5 emergency/disaster response agencies
+  assert.deepEqual(
+    AGENCY_CONTACTS.map((a) => a.agencyName),
+    ['여수소방서', '여수경찰서', '여수해양경찰서', '여수시청', '여수지방해양수산청']
+  );
+
+  // 3. 5-step normal vs major incident procedure matrix
+  assert.equal(INCIDENT_PROCEDURE_MATRIX.length, 5);
+  assert.equal(INCIDENT_RESPONSE_STEPS.length, 5);
+
+  // 4. 8 role duties + 5 required initial report items (6W) + 9 tenant/direct facilities
+  assert.equal(EMERGENCY_ROLE_DUTIES.length, 8);
+  assert.equal(INITIAL_REPORT_CHECKLIST.length, 5);
+  assert.equal(TENANT_FACILITY_CONTACTS.length, 9);
+  assert.equal(
+    TENANT_FACILITY_CONTACTS.some(
+      (f) => f.name === '스카이타워' && f.phone === '061-659-2065'
+    ),
+    true
+  );
+  assert.equal(
+    TENANT_FACILITY_CONTACTS.some(
+      (f) => f.name === '여수청소년해양교육원' && f.phone === '061-651-1222'
+    ),
+    true
+  );
 });
 
 test('Verified current Korean OSH Act and SAPA citations have no outdated or misnumbered articles', () => {

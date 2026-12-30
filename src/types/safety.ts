@@ -132,7 +132,67 @@ export interface EmergencyContact {
   role: string;
   phone: string;
   phones?: string[];
-  category: 'internal' | 'ygpa' | 'external';
+  category: 'internal' | 'ygpa' | 'contractor' | 'external';
   hours: string;
   note: string;
+}
+
+export interface CommandContactEntry {
+  id: string;
+  orgGroup: 'YGPA (본사)' | 'YGPA (해양복합사업단)' | 'YEMC';
+  title: string;
+  personName: string;
+  officePhones: string[];
+  mobilePhone?: string;
+  role: string;
+  isPrimaryWindow?: boolean;
+}
+
+export interface ContractorContactEntry {
+  id: string;
+  type: '수급사' | '관계사';
+  field: string;
+  companyName: string;
+  managerName: string;
+  officePhones: { label?: string; number: string }[];
+  mobilePhone?: string;
+  duty: string;
+  isControlCenter?: boolean;
+}
+
+export interface AgencyContactEntry {
+  id: string;
+  agencyName: string;
+  emergencyNumber?: string;
+  situationPhones: { label: string; number: string }[];
+  localPhones: { label: string; number: string }[];
+  jurisdiction: string;
+}
+
+export interface IncidentProcedureStage {
+  step: string;
+  stageName: string;
+  normalActions: string[];
+  majorActions: string[];
+}
+
+export interface EmergencyRoleDuty {
+  id: string;
+  entity: string;
+  subLabel?: string;
+  preventionActivity: string;
+  initialAction: string;
+}
+
+export interface ReportRequiredItem {
+  id: string;
+  label: string;
+  detail: string;
+}
+
+export interface TenantFacilityContact {
+  id: string;
+  name: string;
+  phone: string;
+  kind: '직영' | '입주';
 }

@@ -688,7 +688,7 @@ export async function exportChecklistToPdf(
     ctx.fillStyle = '#64748B';
     ctx.font = `500 14px ${FONT_FAMILY}`;
     ctx.fillText(
-      '여수엑스포관리(주) 안전보건 서류 진단 매뉴얼',
+      '여수엑스포관리(주) 안전보건 통합관리시스템',
       MARGIN_X,
       footerY
     );
