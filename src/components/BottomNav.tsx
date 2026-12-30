@@ -2,7 +2,9 @@ import {
   BookOpen,
   ClipboardCheck,
   ClipboardList,
+  CloudSun,
   FileDown,
+  FilePlus2,
   PhoneCall,
   ShieldCheck,
 } from 'lucide-react';
@@ -20,12 +22,14 @@ const MOBILE_TABS: {
   label: string;
   Icon: ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'diagnosis', label: '홈/진단', Icon: ClipboardCheck },
-  { id: 'my_checklists', label: '체크리스트', Icon: ClipboardList },
-  { id: 'all_docs', label: '발주 서류', Icon: BookOpen },
-  { id: 'forms', label: '양식 다운', Icon: FileDown },
-  { id: 'iso45001', label: '법령·사규', Icon: ShieldCheck },
-  { id: 'emergency_faq', label: '비상/FAQ', Icon: PhoneCall },
+  { id: 'diagnosis', label: '진단', Icon: ClipboardCheck },
+  { id: 'my_checklists', label: '체크', Icon: ClipboardList },
+  { id: 'all_docs', label: '서류', Icon: BookOpen },
+  { id: 'forms', label: '양식', Icon: FileDown },
+  { id: 'iso45001', label: '법령', Icon: ShieldCheck },
+  { id: 'safety_doc_gen', label: '문서생성', Icon: FilePlus2 },
+  { id: 'safety_intel', label: '기상·정보', Icon: CloudSun },
+  { id: 'emergency_faq', label: '비상', Icon: PhoneCall },
 ];
 
 export function BottomNav({
@@ -38,7 +42,7 @@ export function BottomNav({
       aria-label="하단 메뉴"
       className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe print:hidden"
     >
-      <div className="grid grid-cols-6 h-16 max-w-xl mx-auto">
+      <div className="grid grid-cols-8 h-16 max-w-xl mx-auto">
         {MOBILE_TABS.map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
           return (
@@ -56,12 +60,12 @@ export function BottomNav({
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 left-2 right-2 h-0.5 bg-[#1E3A8A] rounded-b"
+                  className="absolute top-0 left-1.5 right-1.5 h-0.5 bg-[#1E3A8A] rounded-b"
                 />
               )}
               <span className="relative flex items-center justify-center">
                 <Icon
-                  className={`w-[20px] h-[20px] ${
+                  className={`w-[19px] h-[19px] ${
                     isActive ? 'stroke-[2.3]' : 'stroke-[1.8]'
                   }`}
                 />
@@ -75,7 +79,7 @@ export function BottomNav({
                 )}
               </span>
               <span
-                className={`text-[10px] leading-none tracking-tight whitespace-nowrap ${
+                className={`text-[9.5px] sm:text-[10px] leading-none tracking-tight whitespace-nowrap ${
                   isActive ? 'font-bold text-[#1E3A8A]' : 'font-medium'
                 }`}
               >

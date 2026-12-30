@@ -9,8 +9,11 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  browserPopupRedirectResolver,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -41,6 +44,14 @@ import {
   USER_FIELD_LIMITS,
   validateSignupRequest,
 } from '../utils/authLogic';
+import {
+  detectMobileAuthEnvironment,
+  formatFirebaseAuthError,
+  selectMobileAuthFlow,
+  shouldFallbackToRedirect,
+  type MobileAuthEnvironment,
+} from '../utils/mobileAuth';
+import { isStandaloneDisplayMode } from '../utils/pwaHelpers';
 
 interface AuthContextValue {
   authReady: boolean;
@@ -52,8 +63,10 @@ interface AuthContextValue {
   isApproved: boolean;
   authActionLoading: boolean;
   authError: string | null;
+  mobileAuthEnv: MobileAuthEnvironment;
   clearAuthError: () => void;
   signInWithGoogle: () => Promise<void>;
+  signInWithGoogleRedirect: () => Promise<void>;
   signOutUser: () => Promise<void>;
   submitSignupRequest: (
     input: SignupRequestInput
@@ -115,8 +128,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     throw fatalError;
   }
 
-  // 1. Subscribe to Firebase Auth state
+  const mobileAuthEnv = useMemo<MobileAuthEnvironment>(() => {
+    if (typeof window === 'undefined') {
+      return detectMobileAuthEnvironment({ userAgent: '' });
+    }
+    const standalone = isStandaloneDisplayMode(
+      window.matchMedia?.('(display-mode: standalone)').matches ?? false,
+      (window.navigator as Navigator & { standalone?: boolean }).standalone
+    );
+    let inIframe = false;
+    try {
+      inIframe = window.self !== window.top;
+    } catch {
+      inIframe = true;
+    }
+    return detectMobileAuthEnvironment({
+      userAgent: window.navigator.userAgent || '',
+      maxTouchPoints: window.navigator.maxTouchPoints ?? 0,
+      isStandalone: standalone,
+      isInIframe: inIframe,
+    });
+  }, []);
+
+  // 1. Subscribe to Firebase Auth state and process any pending mobile redirect result
   useEffect(() => {
+    let active = true;
+    void getRedirectResult(auth, browserPopupRedirectResolver).catch((err) => {
+      if (!active) return;
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code && code !== 'auth/no-auth-event') {
+        setAuthError(formatFirebaseAuthError(code, window.location.host));
+      }
+    });
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
@@ -127,7 +174,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfileLoaded(false);
       }
     });
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   // 2. Subscribe to /users/{uid} profile doc for real-time approval updates
@@ -206,31 +256,95 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithGoogleRedirect = useCallback(async () => {
     setAuthError(null);
+    if (mobileAuthEnv.isInIframe) {
+      setAuthError(
+        '미리보기 창에서는 리다이렉트 로그인이 지원되지 않습니다. 기본 Google 로그인 버튼을 이용해 주세요.'
+      );
+      return;
+    }
     setAuthActionLoading(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithRedirect(
+        auth,
+        googleProvider,
+        browserPopupRedirectResolver
+      );
     } catch (err) {
       const code =
         typeof err === 'object' && err !== null && 'code' in err
           ? String((err as { code?: unknown }).code)
           : '';
-      if (code === 'auth/popup-closed-by-user') {
-        setAuthError('로그인 창이 닫혔습니다. 다시 시도해 주세요.');
-      } else if (code === 'auth/popup-blocked') {
-        setAuthError(
-          '브라우저에서 팝업이 차단되었습니다. 팝업 허용 후 다시 시도해 주세요.'
+      setAuthError(formatFirebaseAuthError(code, window.location.host));
+      setAuthActionLoading(false);
+    }
+  }, [mobileAuthEnv.isInIframe]);
+
+  const signInWithGoogle = useCallback(async () => {
+    setAuthError(null);
+    const flow = selectMobileAuthFlow(mobileAuthEnv);
+
+    if (flow === 'in-app-blocked') {
+      setAuthError(
+        `${mobileAuthEnv.inAppBrowserName ?? '인앱 브라우저'}에서는 Google 보안 정책으로 로그인이 차단될 수 있습니다. 상단의 "Chrome/외부 브라우저로 열기" 버튼을 이용해 주세요.`
+      );
+      return;
+    }
+
+    setAuthActionLoading(true);
+
+    if (flow === 'redirect') {
+      try {
+        await signInWithRedirect(
+          auth,
+          googleProvider,
+          browserPopupRedirectResolver
         );
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : '';
+        setAuthError(formatFirebaseAuthError(code, window.location.host));
+        setAuthActionLoading(false);
+      }
+      return;
+    }
+
+    try {
+      await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (shouldFallbackToRedirect(code, mobileAuthEnv)) {
+        try {
+          await signInWithRedirect(
+            auth,
+            googleProvider,
+            browserPopupRedirectResolver
+          );
+          return;
+        } catch (redirectErr) {
+          const redirectCode =
+            typeof redirectErr === 'object' &&
+            redirectErr !== null &&
+            'code' in redirectErr
+              ? String((redirectErr as { code?: unknown }).code)
+              : '';
+          setAuthError(
+            formatFirebaseAuthError(redirectCode || code, window.location.host)
+          );
+        }
       } else {
-        setAuthError(
-          'Google 로그인 중 오류가 발생했습니다. 네트워크 상태를 확인하고 다시 시도해 주세요.'
-        );
+        setAuthError(formatFirebaseAuthError(code, window.location.host));
       }
     } finally {
       setAuthActionLoading(false);
     }
-  }, []);
+  }, [mobileAuthEnv]);
 
   const signOutUser = useCallback(async () => {
     setAuthError(null);
@@ -358,8 +472,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isApproved,
       authActionLoading,
       authError,
+      mobileAuthEnv,
       clearAuthError,
       signInWithGoogle,
+      signInWithGoogleRedirect,
       signOutUser,
       submitSignupRequest,
       resubmitSignupRequest,
@@ -374,8 +490,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isApproved,
       authActionLoading,
       authError,
+      mobileAuthEnv,
       clearAuthError,
       signInWithGoogle,
+      signInWithGoogleRedirect,
       signOutUser,
       submitSignupRequest,
       resubmitSignupRequest,

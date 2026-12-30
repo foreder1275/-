@@ -5,11 +5,14 @@ import { AuthGate } from './components/AuthGate';
 import { BottomNav } from './components/BottomNav';
 import { DiagnosisView } from './components/DiagnosisView';
 import { DocumentDetailModal } from './components/DocumentDetailModal';
+import { DocumentVerifyModal } from './components/DocumentVerifyModal';
 import { EmergencyFaqView } from './components/EmergencyFaqView';
 import { FormsDownloadView } from './components/FormsDownloadView';
 import { Iso45001View } from './components/Iso45001View';
 import { MyChecklistsView } from './components/MyChecklistsView';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { SafetyDocGeneratorView } from './components/SafetyDocGeneratorView';
+import { SafetyIntelView } from './components/SafetyIntelView';
 import { SaveProjectModal } from './components/SaveProjectModal';
 import { TopBar } from './components/TopBar';
 import { APP_UPDATED_DATE, APP_VERSION } from './constants/version';
@@ -22,6 +25,12 @@ import {
   updateFirestoreChecklistChecks,
   updateFirestoreChecklistMemo,
 } from './services/checklistsFirestore';
+import {
+  createFirestoreSafetyDoc,
+  deleteFirestoreSafetyDoc,
+  subscribeUserSafetyDocs,
+  updateFirestoreSafetyDoc,
+} from './services/safetyDocsFirestore';
 import { subscribeAllUsersForAdmin } from './services/usersAdminFirestore';
 import type { UserProfile } from './types/auth';
 import type {
@@ -33,6 +42,11 @@ import type {
   SafetyDocument,
   TabId,
 } from './types/safety';
+import type {
+  GeneratedSafetyDocument,
+  SavedSafetyDocumentRecord,
+} from './types/safetyDocGen';
+import type { DocumentVerificationResult } from './types/verification';
 import { summarizeUsersByStatus } from './utils/authLogic';
 import {
   hasRegisteredBackModalHandler,
@@ -52,6 +66,11 @@ import {
   loadSavedChecklists,
   saveChecklists,
 } from './utils/storage';
+import {
+  loadVerificationRecords,
+  makeVerificationKey,
+  saveVerificationRecords,
+} from './utils/verificationHelpers';
 
 interface ActiveDetailState {
   document: SafetyDocument;
@@ -59,6 +78,14 @@ interface ActiveDetailState {
   matchedReason?: string;
   /** 'draft' for diagnosis view, checklist ID for saved project, or null for read-only catalog */
   context: 'draft' | string | null;
+}
+
+interface ActiveVerifyTarget {
+  document: SafetyDocument;
+  scopeId: 'draft' | 'catalog' | string;
+  contractType: ContractType | null;
+  hazards: HazardType[];
+  workTitle: string;
 }
 
 export default function App() {
@@ -80,8 +107,11 @@ export default function App() {
   const [hazards, setHazards] = useState<HazardType[]>([]);
   const [draftCheckedIds, setDraftCheckedIds] = useState<string[]>([]);
 
-  // Cloud-synced order checklists for the signed-in approved user
+  // Cloud-synced order checklists & safety documents for the signed-in approved user
   const [savedChecklists, setSavedChecklists] = useState<OrderChecklist[]>([]);
+  const [savedSafetyDocs, setSavedSafetyDocs] = useState<
+    SavedSafetyDocumentRecord[]
+  >([]);
   const [selectedChecklistId, setSelectedChecklistId] = useState<string | null>(
     null
   );
@@ -98,6 +128,11 @@ export default function App() {
   const [activeDetail, setActiveDetail] = useState<ActiveDetailState | null>(
     null
   );
+  const [activeVerifyTarget, setActiveVerifyTarget] =
+    useState<ActiveVerifyTarget | null>(null);
+  const [verificationRecords, setVerificationRecords] = useState<
+    Record<string, DocumentVerificationResult>
+  >(() => loadVerificationRecords());
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -127,15 +162,16 @@ export default function App() {
     throw fatalError;
   }
 
-  // Subscribe to approved user's personal checklists in Firestore
+  // Subscribe to approved user's personal checklists & saved safety docs in Firestore
   useEffect(() => {
     if (!isApproved || !firebaseUser) {
       setSavedChecklists([]);
+      setSavedSafetyDocs([]);
       setSelectedChecklistId(null);
       return;
     }
 
-    const unsubscribe = subscribeUserChecklists(
+    const unsubscribeChecklists = subscribeUserChecklists(
       firebaseUser.uid,
       (list) => {
         setSavedChecklists(list);
@@ -145,8 +181,19 @@ export default function App() {
       }
     );
 
+    const unsubscribeSafetyDocs = subscribeUserSafetyDocs(
+      firebaseUser.uid,
+      (list) => {
+        setSavedSafetyDocs(list);
+      },
+      (err) => {
+        setFatalError(err);
+      }
+    );
+
     return () => {
-      unsubscribe();
+      unsubscribeChecklists();
+      unsubscribeSafetyDocs();
       Object.values(memoTimersRef.current).forEach((timerId) =>
         window.clearTimeout(timerId)
       );
@@ -333,6 +380,13 @@ export default function App() {
     setWorkTitle('');
     setHazards([]);
     setDraftCheckedIds([]);
+    persistVerificationUpdate((prev) => {
+      const next: Record<string, DocumentVerificationResult> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (!k.startsWith('draft::')) next[k] = v;
+      }
+      return next;
+    });
     setToastMessage('진단 조건과 체크 내역을 초기화했습니다.');
   };
 
@@ -346,6 +400,40 @@ export default function App() {
     }
     setIsSaveModalOpen(true);
   };
+
+  const persistVerificationUpdate = useCallback(
+    (
+      updater: (
+        prev: Record<string, DocumentVerificationResult>
+      ) => Record<string, DocumentVerificationResult>
+    ) => {
+      setVerificationRecords((prev) => {
+        const next = updater(prev);
+        saveVerificationRecords(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const getScopedVerificationMap = useCallback(
+    (scopeId: string): Record<string, DocumentVerificationResult> => {
+      const prefix = `${scopeId}::`;
+      const result: Record<string, DocumentVerificationResult> = {};
+      for (const [key, value] of Object.entries(verificationRecords)) {
+        if (key.startsWith(prefix)) {
+          result[key.slice(prefix.length)] = value;
+        }
+      }
+      return result;
+    },
+    [verificationRecords]
+  );
+
+  const draftVerificationMap = useMemo(
+    () => getScopedVerificationMap('draft'),
+    [getScopedVerificationMap]
+  );
 
   const handleSaveProject = (payload: {
     title: string;
@@ -362,6 +450,18 @@ export default function App() {
       hazards,
       checkedDocIds: draftCheckedIds,
       memo: payload.memo,
+    });
+
+    // Carry over any AI verification results completed during diagnosis to the saved project scope
+    persistVerificationUpdate((prev) => {
+      const next = { ...prev };
+      for (const [key, val] of Object.entries(prev)) {
+        if (key.startsWith('draft::')) {
+          const docId = key.slice('draft::'.length);
+          next[makeVerificationKey(newOrder.id, docId)] = val;
+        }
+      }
+      return next;
     });
 
     setSavedChecklists((prev) => [newOrder, ...prev]);
@@ -444,22 +544,35 @@ export default function App() {
     []
   );
 
-  const handleDeleteChecklist = useCallback((checklistId: string) => {
-    if (memoTimersRef.current[checklistId]) {
-      window.clearTimeout(memoTimersRef.current[checklistId]);
-      delete memoTimersRef.current[checklistId];
-    }
-    setSavedChecklists((prev) => prev.filter((item) => item.id !== checklistId));
-    navHistoryRef.current = navHistoryRef.current.filter(
-      (entry) => entry.selectedChecklistId !== checklistId
-    );
-    setSelectedChecklistId(null);
-    setToastMessage('발주 체크리스트를 삭제했습니다.');
+  const handleDeleteChecklist = useCallback(
+    (checklistId: string) => {
+      if (memoTimersRef.current[checklistId]) {
+        window.clearTimeout(memoTimersRef.current[checklistId]);
+        delete memoTimersRef.current[checklistId];
+      }
+      setSavedChecklists((prev) =>
+        prev.filter((item) => item.id !== checklistId)
+      );
+      persistVerificationUpdate((prev) => {
+        const prefix = `${checklistId}::`;
+        const next: Record<string, DocumentVerificationResult> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (!k.startsWith(prefix)) next[k] = v;
+        }
+        return next;
+      });
+      navHistoryRef.current = navHistoryRef.current.filter(
+        (entry) => entry.selectedChecklistId !== checklistId
+      );
+      setSelectedChecklistId(null);
+      setToastMessage('발주 체크리스트를 삭제했습니다.');
 
-    void deleteFirestoreChecklist(checklistId).catch((err) => {
-      setFatalError(err instanceof Error ? err : new Error(String(err)));
-    });
-  }, []);
+      void deleteFirestoreChecklist(checklistId).catch((err) => {
+        setFatalError(err instanceof Error ? err : new Error(String(err)));
+      });
+    },
+    [persistVerificationUpdate]
+  );
 
   const handleImportLocalChecklists = useCallback(async () => {
     if (!firebaseUser || legacyLocalChecklists.length === 0 || isImportingLocal) {
@@ -482,6 +595,32 @@ export default function App() {
       setIsImportingLocal(false);
     }
   }, [firebaseUser, legacyLocalChecklists, isImportingLocal]);
+
+  const handleSaveSafetyDoc = useCallback(
+    async (
+      doc: GeneratedSafetyDocument,
+      existingDocId: string | null
+    ): Promise<string | null> => {
+      if (!firebaseUser) return null;
+      if (existingDocId) {
+        await updateFirestoreSafetyDoc(firebaseUser.uid, existingDocId, doc);
+        setToastMessage(`"${doc.title}" 변경사항이 내 문서함에 저장되었습니다.`);
+        return existingDocId;
+      }
+      const createdId = await createFirestoreSafetyDoc(firebaseUser.uid, doc);
+      setToastMessage(`"${doc.title}" 문서가 내 문서함에 저장되었습니다.`);
+      return createdId;
+    },
+    [firebaseUser]
+  );
+
+  const handleDeleteSafetyDoc = useCallback((docId: string) => {
+    setSavedSafetyDocs((prev) => prev.filter((item) => item.id !== docId));
+    setToastMessage('저장된 안전문서를 삭제했습니다.');
+    void deleteFirestoreSafetyDoc(docId).catch((err) => {
+      setFatalError(err instanceof Error ? err : new Error(String(err)));
+    });
+  }, []);
 
   const handleSelectTab = (tab: TabId) => {
     if (tab === 'admin_users' && !isAdmin) return;
@@ -512,6 +651,84 @@ export default function App() {
     const checklistId = activeDetail.context;
     return (docId: string) => handleToggleSavedDocCheck(checklistId, docId);
   }, [activeDetail, handleToggleSavedDocCheck]);
+
+  const activeDetailVerification = useMemo(() => {
+    if (!activeDetail) return null;
+    const scopeId = activeDetail.context ?? 'catalog';
+    return (
+      verificationRecords[
+        makeVerificationKey(scopeId, activeDetail.document.id)
+      ] ?? null
+    );
+  }, [activeDetail, verificationRecords]);
+
+  const handleOpenVerifyFromDetail = useCallback(() => {
+    if (!activeDetail) return;
+    const scopeId = activeDetail.context ?? 'catalog';
+    let targetContract: ContractType | null = contractType;
+    let targetHazards: HazardType[] = hazards;
+    let targetTitle = workTitle;
+
+    if (scopeId !== 'draft' && scopeId !== 'catalog') {
+      const checklist = savedChecklistsRef.current.find((c) => c.id === scopeId);
+      if (checklist) {
+        targetContract = checklist.contractType;
+        targetHazards = checklist.hazards;
+        targetTitle = checklist.title;
+      }
+    } else if (scopeId === 'catalog') {
+      targetContract = null;
+      targetHazards = [];
+      targetTitle = '';
+    }
+
+    setActiveVerifyTarget({
+      document: activeDetail.document,
+      scopeId,
+      contractType: targetContract,
+      hazards: targetHazards,
+      workTitle: targetTitle,
+    });
+    setActiveDetail(null);
+  }, [activeDetail, contractType, hazards, workTitle]);
+
+  const verifyTargetResult = useMemo(() => {
+    if (!activeVerifyTarget) return null;
+    return (
+      verificationRecords[
+        makeVerificationKey(
+          activeVerifyTarget.scopeId,
+          activeVerifyTarget.document.id
+        )
+      ] ?? null
+    );
+  }, [activeVerifyTarget, verificationRecords]);
+
+  const verifyTargetIsChecked = useMemo(() => {
+    if (!activeVerifyTarget || activeVerifyTarget.scopeId === 'catalog') {
+      return undefined;
+    }
+    if (activeVerifyTarget.scopeId === 'draft') {
+      return draftCheckedIds.includes(activeVerifyTarget.document.id);
+    }
+    const checklist = savedChecklists.find(
+      (c) => c.id === activeVerifyTarget.scopeId
+    );
+    return checklist
+      ? checklist.checkedDocIds.includes(activeVerifyTarget.document.id)
+      : undefined;
+  }, [activeVerifyTarget, draftCheckedIds, savedChecklists]);
+
+  const verifyTargetToggleCheck = useMemo(() => {
+    if (!activeVerifyTarget || activeVerifyTarget.scopeId === 'catalog') {
+      return undefined;
+    }
+    if (activeVerifyTarget.scopeId === 'draft') {
+      return (docId: string) => handleToggleDraftCheck(docId);
+    }
+    const checklistId = activeVerifyTarget.scopeId;
+    return (docId: string) => handleToggleSavedDocCheck(checklistId, docId);
+  }, [activeVerifyTarget, handleToggleSavedDocCheck]);
 
   // Gate entire application until signed in AND approved by an administrator
   if (gateState !== 'approved' || !profile) {
@@ -555,6 +772,16 @@ export default function App() {
               })
             }
             onOpenSaveModal={handleOpenSaveModal}
+            verificationMap={draftVerificationMap}
+            onOpenVerify={(item: MatchedDocument) =>
+              setActiveVerifyTarget({
+                document: item.document,
+                scopeId: 'draft',
+                contractType,
+                hazards,
+                workTitle,
+              })
+            }
           />
         )}
 
@@ -586,6 +813,19 @@ export default function App() {
                 context: checklistId,
               })
             }
+            getVerificationMap={getScopedVerificationMap}
+            onOpenVerify={(
+              item: MatchedDocument,
+              checklist: OrderChecklist
+            ) =>
+              setActiveVerifyTarget({
+                document: item.document,
+                scopeId: checklist.id,
+                contractType: checklist.contractType,
+                hazards: checklist.hazards,
+                workTitle: checklist.title,
+              })
+            }
             onGoToDiagnosis={() => handleSelectTab('diagnosis')}
             onNotify={setToastMessage}
             legacyLocalCount={legacyLocalChecklists.length}
@@ -599,6 +839,17 @@ export default function App() {
         {activeTab === 'forms' && <FormsDownloadView />}
 
         {activeTab === 'iso45001' && <Iso45001View />}
+
+        {activeTab === 'safety_doc_gen' && (
+          <SafetyDocGeneratorView
+            savedDocs={savedSafetyDocs}
+            onSaveDoc={handleSaveSafetyDoc}
+            onDeleteDoc={handleDeleteSafetyDoc}
+            onNotify={setToastMessage}
+          />
+        )}
+
+        {activeTab === 'safety_intel' && <SafetyIntelView />}
 
         {activeTab === 'admin_users' && isAdmin && (
           <AdminUsersView
@@ -642,7 +893,46 @@ export default function App() {
         matchedReason={activeDetail?.matchedReason}
         isChecked={modalIsChecked}
         onToggleCheck={modalToggleCheck}
+        verificationResult={activeDetailVerification}
+        onOpenVerify={handleOpenVerifyFromDetail}
         onClose={() => setActiveDetail(null)}
+      />
+
+      {/* AI Document Verification & Handwriting OCR Modal */}
+      <DocumentVerifyModal
+        document={activeVerifyTarget?.document ?? null}
+        contractType={activeVerifyTarget?.contractType}
+        hazards={activeVerifyTarget?.hazards}
+        workTitle={activeVerifyTarget?.workTitle}
+        existingResult={verifyTargetResult}
+        isChecked={verifyTargetIsChecked}
+        onToggleCheck={verifyTargetToggleCheck}
+        onVerified={(result) => {
+          if (!activeVerifyTarget) return;
+          const key = makeVerificationKey(
+            activeVerifyTarget.scopeId,
+            activeVerifyTarget.document.id
+          );
+          persistVerificationUpdate((prev) => ({
+            ...prev,
+            [key]: result,
+          }));
+        }}
+        onClearResult={() => {
+          if (!activeVerifyTarget) return;
+          const key = makeVerificationKey(
+            activeVerifyTarget.scopeId,
+            activeVerifyTarget.document.id
+          );
+          persistVerificationUpdate((prev) => {
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
+          setToastMessage('저장된 AI 검증 기록을 삭제했습니다.');
+        }}
+        onNotify={setToastMessage}
+        onClose={() => setActiveVerifyTarget(null)}
       />
 
       {/* Save Project Modal */}

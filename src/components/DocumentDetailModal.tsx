@@ -9,12 +9,15 @@ import {
   Lightbulb,
   Loader2,
   Scale,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { STAGES } from '../data/documents';
 import { getFormsForDocument } from '../data/forms';
 import type { RequirementLevel, SafetyDocument } from '../types/safety';
+import type { DocumentVerificationResult } from '../types/verification';
 import { downloadFileFromUrl } from '../utils/fileDownload';
+import { getVerdictLabel } from '../utils/verificationHelpers';
 
 interface DocumentDetailModalProps {
   document: SafetyDocument | null;
@@ -22,6 +25,8 @@ interface DocumentDetailModalProps {
   matchedReason?: string;
   isChecked?: boolean;
   onToggleCheck?: (docId: string) => void;
+  verificationResult?: DocumentVerificationResult | null;
+  onOpenVerify?: () => void;
   onClose: () => void;
 }
 
@@ -31,6 +36,8 @@ export function DocumentDetailModal({
   matchedReason,
   isChecked,
   onToggleCheck,
+  verificationResult,
+  onOpenVerify,
   onClose,
 }: DocumentDetailModalProps) {
   useEffect(() => {
@@ -198,6 +205,50 @@ export function DocumentDetailModal({
               {doc.fieldTip}
             </p>
           </section>
+
+          {/* AI Document Verification & Handwriting OCR Launcher */}
+          {onOpenVerify && (
+            <section className="rounded-xl bg-[#EFF6FF] border border-blue-200 p-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#1E3A8A]">
+                    <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>첨부 서류 AI 적정성 검증 · 수기 자동 OCR</span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    수급사 제출 또는 직접 작성한 수기·일반 PDF를 첨부하면 자동 OCR 변환 후 법정 필수 항목 적정성을 검증합니다.
+                  </p>
+                </div>
+                {verificationResult && (
+                  <span
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 tabular-nums ${
+                      verificationResult.verdict === 'appropriate'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : verificationResult.verdict === 'needs_revision'
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-red-100 text-red-800'
+                    }`}
+                  >
+                    {getVerdictLabel(verificationResult.verdict)}{' '}
+                    {verificationResult.score}점
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={onOpenVerify}
+                className="w-full min-h-[44px] px-4 rounded-xl bg-[#1E3A8A] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+              >
+                <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {verificationResult
+                    ? 'AI 검증 결과 보기 / 다른 PDF 재검증'
+                    : '수기·일반 PDF 첨부하여 AI 검증하기'}
+                </span>
+              </button>
+            </section>
+          )}
 
           {/* Linked Official Standard Form Downloads */}
           {relatedForms.length > 0 && (

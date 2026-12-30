@@ -9,6 +9,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { MatchedDocument, OrderChecklist } from '../types/safety';
+import type { DocumentVerificationResult } from '../types/verification';
+import {
+  loadPreferredApprovalLine,
+  savePreferredApprovalLine,
+  type ApprovalLineType,
+} from '../utils/approvalLine';
 import { exportChecklistToPdf } from '../utils/checklistExport';
 import {
   calculateChecklistProgress,
@@ -16,6 +22,7 @@ import {
   getContractLabel,
   getHazardLabel,
 } from '../utils/safetyLogic';
+import { ApprovalLineSelector } from './ApprovalLineSelector';
 import {
   ChecklistProgressCard,
   ChecklistStageGroup,
@@ -30,6 +37,10 @@ interface MyChecklistsViewProps {
   onUpdateMemo: (checklistId: string, memo: string) => void;
   onDeleteChecklist: (checklistId: string) => void;
   onOpenDetail: (item: MatchedDocument, checklistId: string) => void;
+  onOpenVerify?: (item: MatchedDocument, checklist: OrderChecklist) => void;
+  getVerificationMap?: (
+    checklistId: string
+  ) => Record<string, DocumentVerificationResult>;
   onGoToDiagnosis: () => void;
   onNotify?: (message: string) => void;
   legacyLocalCount?: number;
@@ -57,6 +68,8 @@ export function MyChecklistsView({
   onUpdateMemo,
   onDeleteChecklist,
   onOpenDetail,
+  onOpenVerify,
+  getVerificationMap,
   onGoToDiagnosis,
   onNotify,
   legacyLocalCount = 0,
@@ -65,12 +78,20 @@ export function MyChecklistsView({
 }: MyChecklistsViewProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
+  const [approvalLine, setApprovalLine] = useState<ApprovalLineType>(() =>
+    loadPreferredApprovalLine()
+  );
+
+  const handleChangeApprovalLine = (next: ApprovalLineType) => {
+    setApprovalLine(next);
+    savePreferredApprovalLine(next);
+  };
 
   const handleExportPdf = async (checklist: OrderChecklist) => {
     if (exportingId) return;
     setExportingId(checklist.id);
     try {
-      await exportChecklistToPdf(checklist);
+      await exportChecklistToPdf(checklist, approvalLine);
       onNotify?.(`"${checklist.title}" PDF 파일이 저장되었습니다.`);
     } catch {
       onNotify?.('PDF 생성 중 오류가 발생했습니다. 다시 시도해 주세요.');
@@ -168,14 +189,20 @@ export function MyChecklistsView({
                 </p>
               </div>
 
-              {/* PDF Save Action */}
-              <div className="flex items-center gap-2 shrink-0">
+              {/* Approval Line + PDF Save Action */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 shrink-0">
+                <ApprovalLineSelector
+                  value={approvalLine}
+                  onChange={handleChangeApprovalLine}
+                  compact
+                  label="결재란"
+                />
                 <button
                   type="button"
                   onClick={() => void handleExportPdf(selectedChecklist)}
                   disabled={exportingId !== null}
                   aria-label={`${selectedChecklist.title} 결과 PDF 저장`}
-                  className="w-full md:w-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-bold bg-[#1E3A8A] text-white hover:bg-[#1E40AF] active:scale-[0.99] disabled:opacity-60 transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#1E3A8A]"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-bold bg-[#1E3A8A] text-white hover:bg-[#1E40AF] active:scale-[0.99] disabled:opacity-60 transition-all whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-[#1E3A8A]"
                 >
                   {isExporting ? (
                     <Loader2
@@ -229,6 +256,12 @@ export function MyChecklistsView({
                 onOpenDetail={(item) =>
                   onOpenDetail(item, selectedChecklist.id)
                 }
+                verificationMap={getVerificationMap?.(selectedChecklist.id)}
+                onOpenVerify={
+                  onOpenVerify
+                    ? (item) => onOpenVerify(item, selectedChecklist)
+                    : undefined
+                }
               />
             </div>
           </div>
@@ -281,6 +314,20 @@ export function MyChecklistsView({
               )}
               <span>{isImportingLocal ? '불러오는 중...' : '내 계정으로 불러오기'}</span>
             </button>
+          </div>
+        )}
+
+        {checklists.length > 0 && (
+          <div className="rounded-2xl bg-white border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+            <ApprovalLineSelector
+              value={approvalLine}
+              onChange={handleChangeApprovalLine}
+              compact
+              label="결과표 PDF 결재라인"
+            />
+            <span className="text-xs text-slate-500">
+              부서 특성에 맞게 결재란 구성을 선택한 뒤 PDF로 저장하세요.
+            </span>
           </div>
         )}
 

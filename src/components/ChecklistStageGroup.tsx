@@ -1,10 +1,14 @@
-import { Check, ChevronRight } from 'lucide-react';
+import { Check, ChevronRight, Sparkles } from 'lucide-react';
 import { STAGES } from '../data/documents';
 import type {
   ChecklistProgress,
   MatchedDocument,
   StageId,
 } from '../types/safety';
+import type {
+  DocumentVerificationResult,
+  VerificationVerdict,
+} from '../types/verification';
 
 interface ChecklistProgressCardProps {
   progress: ChecklistProgress;
@@ -112,11 +116,38 @@ export function ChecklistProgressCard({
   );
 }
 
+function getCompactVerdictStyle(verdict: VerificationVerdict): {
+  label: string;
+  className: string;
+} {
+  switch (verdict) {
+    case 'appropriate':
+      return {
+        label: '적정',
+        className:
+          'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100',
+      };
+    case 'needs_revision':
+      return {
+        label: '보완',
+        className:
+          'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100',
+      };
+    case 'inappropriate':
+      return {
+        label: '부적정',
+        className: 'bg-red-50 text-red-800 border-red-300 hover:bg-red-100',
+      };
+  }
+}
+
 interface ChecklistStageGroupProps {
   matchedDocs: MatchedDocument[];
   checkedDocIds: string[];
   onToggleCheck: (docId: string) => void;
   onOpenDetail: (item: MatchedDocument) => void;
+  verificationMap?: Record<string, DocumentVerificationResult>;
+  onOpenVerify?: (item: MatchedDocument) => void;
 }
 
 export function ChecklistStageGroup({
@@ -124,6 +155,8 @@ export function ChecklistStageGroup({
   checkedDocIds,
   onToggleCheck,
   onOpenDetail,
+  verificationMap,
+  onOpenVerify,
 }: ChecklistStageGroupProps) {
   const checkedSet = new Set(checkedDocIds);
 
@@ -173,6 +206,10 @@ export function ChecklistStageGroup({
               {items.map((item) => {
                 const { document: doc, level, matchedReason } = item;
                 const isChecked = checkedSet.has(doc.id);
+                const verification = verificationMap?.[doc.id];
+                const compactVerdict = verification
+                  ? getCompactVerdictStyle(verification.verdict)
+                  : null;
 
                 return (
                   <li
@@ -188,7 +225,7 @@ export function ChecklistStageGroup({
                       aria-checked={isChecked}
                       aria-label={`${doc.title} 수령 확인`}
                       onClick={() => onToggleCheck(doc.id)}
-                      className="min-w-[52px] min-h-[56px] flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E3A8A]"
+                      className="min-w-[48px] sm:min-w-[52px] min-h-[56px] flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E3A8A]"
                     >
                       <span
                         className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-colors duration-100 ${
@@ -206,10 +243,10 @@ export function ChecklistStageGroup({
                       type="button"
                       onClick={() => onOpenDetail(item)}
                       aria-label={`${doc.title} 상세 가이드 열기`}
-                      className="flex-1 min-w-0 py-3.5 pr-4 pl-0.5 text-left flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E3A8A]"
+                      className="flex-1 min-w-0 py-3.5 pr-2 pl-0.5 text-left flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E3A8A]"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                           <span
                             className={`text-sm sm:text-[15px] font-semibold leading-snug ${
                               isChecked
@@ -239,11 +276,45 @@ export function ChecklistStageGroup({
                           </span>
                         </div>
                       </div>
-                      <ChevronRight
-                        className="w-4 h-4 text-slate-400 shrink-0"
-                        aria-hidden="true"
-                      />
+                      {!onOpenVerify && (
+                        <ChevronRight
+                          className="w-4 h-4 text-slate-400 shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
                     </button>
+
+                    {/* AI PDF Verification Trigger */}
+                    {onOpenVerify && (
+                      <div className="flex items-center gap-1 pr-3 sm:pr-4 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onOpenVerify(item)}
+                          aria-label={
+                            verification
+                              ? `${doc.title} AI 검증 결과 보기 (${compactVerdict?.label} ${verification.score}점)`
+                              : `${doc.title} PDF 첨부 AI 검증`
+                          }
+                          className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-lg border text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A] ${
+                            compactVerdict
+                              ? compactVerdict.className
+                              : 'bg-[#EFF6FF] text-[#1E3A8A] border-blue-200 hover:bg-blue-100'
+                          }`}
+                        >
+                          <Sparkles
+                            className="w-3.5 h-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          {verification && compactVerdict ? (
+                            <span className="tabular-nums">
+                              {compactVerdict.label} {verification.score}점
+                            </span>
+                          ) : (
+                            <span>AI 검증</span>
+                          )}
+                        </button>
+                      </div>
+                    )}
                   </li>
                 );
               })}
@@ -254,3 +325,4 @@ export function ChecklistStageGroup({
     </div>
   );
 }
+

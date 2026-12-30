@@ -21,6 +21,8 @@ export type TabId =
   | 'emergency_faq'
   | 'forms'
   | 'iso45001'
+  | 'safety_doc_gen'
+  | 'safety_intel'
   | 'admin_users';
 
 export type Iso45001Level = 'law' | 'regulation' | 'manual' | 'procedure' | 'guide';

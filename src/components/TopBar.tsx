@@ -13,12 +13,18 @@ interface TopBarProps {
   onSignOut: () => void;
 }
 
-const BASE_NAV_ITEMS: { id: TabId; label: string }[] = [
+const BASE_NAV_ITEMS: { id: TabId; label: string; compactLabel?: string }[] = [
   { id: 'diagnosis', label: '맞춤 진단' },
   { id: 'my_checklists', label: '내 체크리스트' },
   { id: 'all_docs', label: '발주 관련 서류' },
   { id: 'forms', label: '양식 다운로드' },
-  { id: 'iso45001', label: '법령·사규·안전보건경영시스템' },
+  {
+    id: 'iso45001',
+    label: '법령·사규·안전보건경영시스템',
+    compactLabel: '법령·사규·경영시스템',
+  },
+  { id: 'safety_doc_gen', label: '안전문서 생성' },
+  { id: 'safety_intel', label: '안전정보·기상' },
   { id: 'emergency_faq', label: '비상·FAQ' },
 ];
 
@@ -106,11 +112,11 @@ export function TopBar({
 
       {/* Row 2 (Bottom): Manual Title + Evenly Spaced Primary Navigation Links */}
       <div className="bg-[#1E3A8A] text-white border-b border-blue-950/30">
-        <div className="max-w-6xl mx-auto px-4 lg:px-6 h-10 lg:h-11 flex items-center gap-5 xl:gap-7">
+        <div className="max-w-6xl mx-auto px-4 lg:px-6 h-10 lg:h-11 flex items-center gap-4 xl:gap-6">
           <button
             type="button"
             onClick={() => onSelectTab('diagnosis')}
-            className="font-bold tracking-tight text-[13px] sm:text-[14px] lg:text-[15px] text-white whitespace-nowrap shrink-0 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="font-bold tracking-tight text-[13px] sm:text-[14px] lg:text-[14px] xl:text-[15px] text-white whitespace-nowrap shrink-0 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             안전보건 서류 진단 매뉴얼
           </button>
@@ -122,7 +128,7 @@ export function TopBar({
 
           <nav
             aria-label="주요 메뉴"
-            className="hidden lg:flex flex-1 items-center justify-between gap-3 h-full text-[13px] font-medium min-w-0"
+            className="hidden lg:flex flex-1 items-center justify-between gap-1.5 xl:gap-2.5 h-full text-[11.5px] xl:text-[12.5px] font-medium min-w-0"
           >
             {navItems.map((item) => {
               const isActive = activeTab === item.id;
@@ -133,7 +139,7 @@ export function TopBar({
                   type="button"
                   onClick={() => onSelectTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`relative h-full px-1 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-sm ${
+                  className={`relative h-full px-0.5 inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-sm ${
                     isActive
                       ? 'text-white font-semibold'
                       : 'text-blue-100/85 hover:text-white'
@@ -146,7 +152,14 @@ export function TopBar({
                     />
                   )}
                   <span>
-                    {item.label}
+                    {item.compactLabel ? (
+                      <>
+                        <span className="xl:hidden">{item.compactLabel}</span>
+                        <span className="hidden xl:inline">{item.label}</span>
+                      </>
+                    ) : (
+                      item.label
+                    )}
                     {item.id === 'my_checklists' && savedCount > 0
                       ? ` (${savedCount})`
                       : ''}

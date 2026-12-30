@@ -165,6 +165,170 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SafetyDocRecord": {
+      "title": "SafetyDocRecord",
+      "description": "Generated and edited safety document (Risk Assessment, TBM Log, or Safety Checklist) saved by an approved worker.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique saved safety document identifier matching the document ID."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the approved worker who saved this safety document."
+        },
+        "docType": {
+          "type": "string",
+          "enum": ["risk_assessment", "tbm_log", "safety_checklist"],
+          "description": "Type of safety document."
+        },
+        "assessmentMode": {
+          "type": "string",
+          "enum": ["manual", "photo"],
+          "description": "Creation mode for risk assessment (manual text input or hazard photo analysis)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150,
+          "description": "Document title."
+        },
+        "guidelineReference": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Legal or guideline reference line."
+        },
+        "industry": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Industry or work category."
+        },
+        "taskName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Work task name."
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Work site location."
+        },
+        "equipmentAndMaterials": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Equipment, tools, and hazardous materials used."
+        },
+        "workerCount": {
+          "type": "integer",
+          "description": "Number of workers assigned (1 to 500)."
+        },
+        "workDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Work or drafting date in YYYY-MM-DD format."
+        },
+        "approvalLine": {
+          "type": "string",
+          "enum": ["three_step", "two_step"],
+          "description": "Department approval workflow line (작성·검토·승인 or 작성·승인)."
+        },
+        "summaryText": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Document overview, TBM work summary, or inspection scope."
+        },
+        "overallNote": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Overall inspection note or remarks."
+        },
+        "disclaimer": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "AI draft disclaimer footer notice."
+        },
+        "photoFindings": {
+          "type": "array",
+          "description": "Extracted text findings from hazard photos (0 to 12 strings, no raw image blobs)."
+        },
+        "riskRows": {
+          "type": "array",
+          "description": "Risk assessment table rows (0 to 30 native maps)."
+        },
+        "tbmHazards": {
+          "type": "array",
+          "description": "TBM major hazard and countermeasure rows (0 to 20 native maps)."
+        },
+        "safetyRules": {
+          "type": "array",
+          "description": "TBM safety rules list (0 to 20 strings)."
+        },
+        "ppeItems": {
+          "type": "array",
+          "description": "TBM required PPE list (0 to 20 strings)."
+        },
+        "qaItems": {
+          "type": "array",
+          "description": "TBM worker Q&A rows (0 to 20 native maps)."
+        },
+        "attendees": {
+          "type": "array",
+          "description": "TBM attendee sign-off rows (0 to 50 native maps)."
+        },
+        "checklistRows": {
+          "type": "array",
+          "description": "Safety checklist inspection item rows (0 to 40 native maps)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "docType",
+        "assessmentMode",
+        "title",
+        "guidelineReference",
+        "industry",
+        "taskName",
+        "location",
+        "equipmentAndMaterials",
+        "workerCount",
+        "workDate",
+        "approvalLine",
+        "summaryText",
+        "overallNote",
+        "disclaimer",
+        "photoFindings",
+        "riskRows",
+        "tbmHazards",
+        "safetyRules",
+        "ppeItems",
+        "qaItems",
+        "attendees",
+        "checklistRows",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -179,6 +343,12 @@
         "$ref": "#/entities/OrderChecklistDoc"
       },
       "description": "Saved safety document checklists scoped to approved owners and administrators."
+    },
+    "/safetyDocs/{docId}": {
+      "schema": {
+        "$ref": "#/entities/SafetyDocRecord"
+      },
+      "description": "Saved risk assessments, TBM logs, and safety checklists scoped to approved owners and administrators."
     }
   }
 }

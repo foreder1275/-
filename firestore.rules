@@ -149,6 +149,99 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSafetyDoc(data) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'docType',
+          'assessmentMode',
+          'title',
+          'guidelineReference',
+          'industry',
+          'taskName',
+          'location',
+          'equipmentAndMaterials',
+          'workerCount',
+          'workDate',
+          'approvalLine',
+          'summaryText',
+          'overallNote',
+          'disclaimer',
+          'photoFindings',
+          'riskRows',
+          'tbmHazards',
+          'safetyRules',
+          'ppeItems',
+          'qaItems',
+          'attendees',
+          'checklistRows',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'docType',
+          'assessmentMode',
+          'title',
+          'guidelineReference',
+          'industry',
+          'taskName',
+          'location',
+          'equipmentAndMaterials',
+          'workerCount',
+          'workDate',
+          'approvalLine',
+          'summaryText',
+          'overallNote',
+          'disclaimer',
+          'photoFindings',
+          'riskRows',
+          'tbmHazards',
+          'safetyRules',
+          'ppeItems',
+          'qaItems',
+          'attendees',
+          'checklistRows',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && data.docType is string && data.docType in ['risk_assessment', 'tbm_log', 'safety_checklist']
+        && data.assessmentMode is string && data.assessmentMode in ['manual', 'photo']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
+        && data.guidelineReference is string && data.guidelineReference.size() <= 200
+        && data.industry is string && data.industry.size() <= 80
+        && data.taskName is string && data.taskName.size() >= 1 && data.taskName.size() <= 120
+        && data.location is string && data.location.size() <= 120
+        && data.equipmentAndMaterials is string && data.equipmentAndMaterials.size() <= 300
+        && data.workerCount is int && data.workerCount >= 1 && data.workerCount <= 500
+        && data.workDate is string && data.workDate.size() == 10 && data.workDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.approvalLine is string && data.approvalLine in ['three_step', 'two_step']
+        && data.summaryText is string && data.summaryText.size() <= 2000
+        && data.overallNote is string && data.overallNote.size() <= 1000
+        && data.disclaimer is string && data.disclaimer.size() <= 200
+        && data.photoFindings is list && data.photoFindings.size() <= 12
+        && (data.photoFindings.size() == 0 || (data.photoFindings[0] is string && data.photoFindings[0].size() <= 300))
+        && data.riskRows is list && data.riskRows.size() <= 30
+        && (data.riskRows.size() == 0 || data.riskRows[0] is map)
+        && data.tbmHazards is list && data.tbmHazards.size() <= 20
+        && (data.tbmHazards.size() == 0 || data.tbmHazards[0] is map)
+        && data.safetyRules is list && data.safetyRules.size() <= 20
+        && (data.safetyRules.size() == 0 || (data.safetyRules[0] is string && data.safetyRules[0].size() <= 300))
+        && data.ppeItems is list && data.ppeItems.size() <= 20
+        && (data.ppeItems.size() == 0 || (data.ppeItems[0] is string && data.ppeItems[0].size() <= 120))
+        && data.qaItems is list && data.qaItems.size() <= 20
+        && (data.qaItems.size() == 0 || data.qaItems[0] is map)
+        && data.attendees is list && data.attendees.size() <= 50
+        && (data.attendees.size() == 0 || data.attendees[0] is map)
+        && data.checklistRows is list && data.checklistRows.size() <= 40
+        && (data.checklistRows.size() == 0 || data.checklistRows[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // 3. Collection: /users/{userId} (PII Isolated: Owner or Admin only)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (
@@ -291,6 +384,70 @@ service cloud.firestore {
       allow delete: if isSignedIn()
         && isVerifiedEmail()
         && isValidId(checklistId)
+        && isApprovedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // 5. Collection: /safetyDocs/{docId} (Approved workers own saved safety docs; Admins can oversee)
+    match /safetyDocs/{docId} {
+      allow get: if isSignedIn()
+        && isValidId(docId)
+        && isApprovedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && isApprovedUser()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(docId)
+        && isValidSafetyDoc(incoming())
+        && incoming().id == docId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isApprovedUser();
+
+      allow update: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(docId)
+        && isValidSafetyDoc(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().docType == existing().docType
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isApprovedUser()
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'assessmentMode',
+          'title',
+          'guidelineReference',
+          'industry',
+          'taskName',
+          'location',
+          'equipmentAndMaterials',
+          'workerCount',
+          'workDate',
+          'approvalLine',
+          'summaryText',
+          'overallNote',
+          'disclaimer',
+          'photoFindings',
+          'riskRows',
+          'tbmHazards',
+          'safetyRules',
+          'ppeItems',
+          'qaItems',
+          'attendees',
+          'checklistRows',
+          'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(docId)
         && isApprovedUser()
         && (existing().ownerUid == request.auth.uid || isAdmin());
     }

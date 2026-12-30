@@ -13,6 +13,7 @@ import type {
   HazardType,
   MatchedDocument,
 } from '../types/safety';
+import type { DocumentVerificationResult } from '../types/verification';
 import { getHazardLabel } from '../utils/safetyLogic';
 import {
   ChecklistProgressCard,
@@ -43,6 +44,8 @@ interface DiagnosisViewProps {
   onResetDiagnosis: () => void;
   onOpenDetail: (item: MatchedDocument) => void;
   onOpenSaveModal: () => void;
+  verificationMap?: Record<string, DocumentVerificationResult>;
+  onOpenVerify?: (item: MatchedDocument) => void;
 }
 
 export function DiagnosisView({
@@ -60,6 +63,8 @@ export function DiagnosisView({
   onResetDiagnosis,
   onOpenDetail,
   onOpenSaveModal,
+  verificationMap,
+  onOpenVerify,
 }: DiagnosisViewProps) {
   const hasContractSelected = contractType !== null;
   const isDiagnosisEmpty =
@@ -363,7 +368,7 @@ export function DiagnosisView({
                     ? `${workTitle.trim()} 준비 진행률`
                     : '진단 서류 준비 진행률'
                 }
-                subtitle="각 서류를 누르면 법적 근거와 3줄 검토 포인트가 열립니다."
+                subtitle="각 서류를 누르면 검토 가이드가 열리며, 우측 'AI 검증'으로 수기·일반 PDF를 자동 OCR 검증할 수 있습니다."
                 onResetChecks={onResetChecks}
               />
 
@@ -372,6 +377,8 @@ export function DiagnosisView({
                 checkedDocIds={checkedDocIds}
                 onToggleCheck={onToggleCheck}
                 onOpenDetail={onOpenDetail}
+                verificationMap={verificationMap}
+                onOpenVerify={onOpenVerify}
               />
             </>
           ) : (

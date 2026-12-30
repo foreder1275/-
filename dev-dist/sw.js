@@ -78,12 +78,12 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "index.html",
-    "revision": "0.fms2c04aee"
+    "revision": "0.97qs62q1fbg"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
     allowlist: [/^\/$/],
-    denylist: [/^\/api\//, /^\/assets\//, /^\/pdfjs\//, /\.pdf$/i]
+    denylist: [/^\/__\//, /^\/api\//, /^\/assets\//, /^\/pdfjs\//, /\.pdf$/i]
   }));
   workbox.registerRoute(({
     url

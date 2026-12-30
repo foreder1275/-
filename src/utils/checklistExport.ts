@@ -1,5 +1,9 @@
 import { STAGES } from '../data/documents';
 import type { OrderChecklist, StageId } from '../types/safety';
+import {
+  getApprovalLineSlots,
+  type ApprovalLineType,
+} from './approvalLine';
 import { downloadPdfBlob } from './fileDownload';
 import {
   calculateChecklistProgress,
@@ -218,7 +222,8 @@ function drawCellText(
  * and downloads it via jsPDF.
  */
 export async function exportChecklistToPdf(
-  checklist: OrderChecklist
+  checklist: OrderChecklist,
+  approvalLine?: ApprovalLineType
 ): Promise<string> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     await document.fonts.ready;
@@ -332,8 +337,10 @@ export async function exportChecklistToPdf(
     ctx.fillRect(MARGIN_X, y, CONTENT_W, 6);
     y += 22;
 
-    // Logo + Document Title (left) & Approval Sign-off Box (right)
-    const approvalW = 240;
+    // Logo + Document Title (left) & Dynamic Approval Sign-off Box (right)
+    const approvalSlots = getApprovalLineSlots(approvalLine);
+    const slotW = 92;
+    const approvalW = 40 + approvalSlots.length * slotW;
     const approvalH = 104;
     const approvalX = PAGE_W - MARGIN_X - approvalW;
 
@@ -360,7 +367,7 @@ export async function exportChecklistToPdf(
       y + 92
     );
 
-    // Approval Box (결재: 담당 / 부서장)
+    // Dynamic Approval Box (결재: 작성·검토·승인 또는 작성·승인)
     ctx.strokeStyle = '#94A3B8';
     ctx.lineWidth = 1.2;
     ctx.strokeRect(approvalX, y, approvalW, approvalH);
@@ -379,8 +386,10 @@ export async function exportChecklistToPdf(
     ctx.beginPath();
     ctx.moveTo(approvalX + 40, y + 32);
     ctx.lineTo(approvalX + approvalW, y + 32);
-    ctx.moveTo(approvalX + 140, y);
-    ctx.lineTo(approvalX + 140, y + approvalH);
+    for (let i = 1; i < approvalSlots.length; i++) {
+      ctx.moveTo(approvalX + 40 + slotW * i, y);
+      ctx.lineTo(approvalX + 40 + slotW * i, y + approvalH);
+    }
     ctx.stroke();
 
     ctx.fillStyle = '#334155';
@@ -388,8 +397,9 @@ export async function exportChecklistToPdf(
     ctx.textAlign = 'center';
     ctx.fillText('결', approvalX + 20, y + 28);
     ctx.fillText('재', approvalX + 20, y + 58);
-    ctx.fillText('담당', approvalX + 90, y + 8);
-    ctx.fillText('부서장', approvalX + 190, y + 8);
+    approvalSlots.forEach((slotLabel, idx) => {
+      ctx.fillText(slotLabel, approvalX + 40 + slotW * (idx + 0.5), y + 8);
+    });
     ctx.textAlign = 'left';
 
     y += 126;

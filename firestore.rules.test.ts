@@ -21,8 +21,10 @@ test('firestore.rules covers every collection declared in firebase-blueprint.jso
   const paths = Object.keys(blueprint.firestore);
   assert.ok(paths.includes('/users/{userId}'));
   assert.ok(paths.includes('/checklists/{checklistId}'));
+  assert.ok(paths.includes('/safetyDocs/{docId}'));
   assert.match(rulesContent, /match \/users\/\{userId\}/);
   assert.match(rulesContent, /match \/checklists\/\{checklistId\}/);
+  assert.match(rulesContent, /match \/safetyDocs\/\{docId\}/);
 });
 
 test('Dirty Dozen #1-#5: blocks self-admin, self-approval, email spoofing, and ghost fields', () => {
@@ -33,17 +35,22 @@ test('Dirty Dozen #1-#5: blocks self-admin, self-approval, email spoofing, and g
   // Strict key allowlist (hasAll + hasOnly) in validation helpers
   assert.match(rulesContent, /function isValidUserProfile\(data\)[\s\S]*hasAll\([\s\S]*hasOnly\(/);
   assert.match(rulesContent, /function isValidChecklist\(data\)[\s\S]*hasAll\([\s\S]*hasOnly\(/);
+  assert.match(rulesContent, /function isValidSafetyDoc\(data\)[\s\S]*hasAll\([\s\S]*hasOnly\(/);
   // Every allow update begins with validation helper
   assert.match(rulesContent, /allow update: if isSignedIn\(\)\s*&& isVerifiedEmail\(\)\s*&& isValidId\(userId\)\s*&& isValidUserProfile\(incoming\(\)\)/);
   assert.match(rulesContent, /allow update: if isSignedIn\(\)\s*&& isVerifiedEmail\(\)\s*&& isValidId\(checklistId\)\s*&& isValidChecklist\(incoming\(\)\)/);
+  assert.match(rulesContent, /allow update: if isSignedIn\(\)\s*&& isVerifiedEmail\(\)\s*&& isValidId\(docId\)\s*&& isValidSafetyDoc\(incoming\(\)\)/);
 });
 
 test('Dirty Dozen #6-#12: enforces PII isolation, approval gate, strict timestamps, ID regex, and bootstrap admin protection', () => {
   // PII isolation on /users
   assert.match(rulesContent, /allow get: if isSignedIn\(\) && isValidId\(userId\) && \(\s*request\.auth\.uid == userId \|\| isAdmin\(\)/);
   assert.match(rulesContent, /allow list: if isAdmin\(\);/);
-  // Approval gate + secure list query on /checklists
-  assert.match(rulesContent, /allow list: if isSignedIn\(\)\s*&& isApprovedUser\(\)\s*&& \(resource\.data\.ownerUid == request\.auth\.uid \|\| isAdmin\(\)\);/);
+  // Approval gate + secure list query on /checklists and /safetyDocs
+  assert.match(rulesContent, /match \/checklists\/\{checklistId\}[\s\S]*allow list: if isSignedIn\(\)\s*&& isApprovedUser\(\)\s*&& \(resource\.data\.ownerUid == request\.auth\.uid \|\| isAdmin\(\)\);/);
+  assert.match(rulesContent, /match \/safetyDocs\/\{docId\}[\s\S]*allow list: if isSignedIn\(\)\s*&& isApprovedUser\(\)\s*&& \(resource\.data\.ownerUid == request\.auth\.uid \|\| isAdmin\(\)\);/);
+  // Immutable docType on /safetyDocs update
+  assert.match(rulesContent, /incoming\(\)\.docType == existing\(\)\.docType/);
   // Server timestamps enforced
   assert.match(rulesContent, /incoming\(\)\.createdAt == request\.time/);
   assert.match(rulesContent, /incoming\(\)\.updatedAt == request\.time/);
@@ -56,4 +63,6 @@ test('Dirty Dozen #6-#12: enforces PII isolation, approval gate, strict timestam
   assert.ok(rulesContent.includes(`data.name.size() <= ${blueprint.entities.UserProfile.properties.name.maxLength}`));
   assert.ok(rulesContent.includes(`data.title.size() <= ${blueprint.entities.OrderChecklistDoc.properties.title.maxLength}`));
   assert.ok(rulesContent.includes(`data.memo.size() <= ${blueprint.entities.OrderChecklistDoc.properties.memo.maxLength}`));
+  assert.ok(rulesContent.includes(`data.summaryText.size() <= ${blueprint.entities.SafetyDocRecord.properties.summaryText.maxLength}`));
+  assert.ok(rulesContent.includes(`data.overallNote.size() <= ${blueprint.entities.SafetyDocRecord.properties.overallNote.maxLength}`));
 });
