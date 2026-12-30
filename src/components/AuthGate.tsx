@@ -1,12 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   Clock,
-  Copy,
-  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
   Loader2,
+  Lock,
   LogOut,
+  Mail,
+  MailCheck,
   RefreshCw,
   ShieldCheck,
   UserCheck,
@@ -14,8 +19,12 @@ import {
 } from 'lucide-react';
 import { APP_VERSION } from '../constants/version';
 import { useAuth } from '../context/AuthContext';
-import { OFFICIAL_DEPARTMENTS, USER_FIELD_LIMITS } from '../utils/authLogic';
-import { buildAndroidChromeIntentUrl } from '../utils/mobileAuth';
+import {
+  OFFICIAL_DEPARTMENTS,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  USER_FIELD_LIMITS,
+} from '../utils/authLogic';
 
 function formatKoreanDateTime(iso: string): string {
   try {
@@ -66,6 +75,12 @@ export function AuthGate() {
     authActionLoading,
     authError,
     mobileAuthEnv,
+    clearAuthError,
+    signInWithEmail,
+    signUpWithEmail,
+    sendPasswordReset,
+    resendVerificationEmail,
+    refreshEmailVerificationStatus,
     signInWithGoogle,
     signInWithGoogleRedirect,
     signOutUser,
@@ -73,25 +88,91 @@ export function AuthGate() {
     resubmitSignupRequest,
   } = useAuth();
 
+  const [authMode, setAuthMode] = useState<'login' | 'signup' | 'reset'>('login');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const [resendCooldownSec, setResendCooldownSec] = useState(0);
+
   const [name, setName] = useState('');
   const [department, setDepartment] = useState<string>('사업운영부');
   const [position, setPosition] = useState('');
   const [requestNote, setRequestNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [showResubmitForm, setShowResubmitForm] = useState(false);
-  const [copiedUrl, setCopiedUrl] = useState(false);
 
-  const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
-  const androidChromeIntent = buildAndroidChromeIntentUrl(currentUrl);
+  useEffect(() => {
+    if (resendCooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldownSec]);
 
-  const handleCopyAppUrl = async () => {
-    if (!currentUrl) return;
-    try {
-      await navigator.clipboard.writeText(currentUrl);
-      setCopiedUrl(true);
-      window.setTimeout(() => setCopiedUrl(false), 2500);
-    } catch {
-      // Fallback ignored in restricted WebViews
+  const switchAuthMode = (nextMode: 'login' | 'signup' | 'reset') => {
+    setAuthMode(nextMode);
+    setConfirmPasswordInput('');
+    setInfoMessage(null);
+    clearAuthError();
+  };
+
+  const handleEmailAuthSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setInfoMessage(null);
+
+    if (authMode === 'login') {
+      const result = await signInWithEmail(emailInput, passwordInput);
+      if (result.ok) {
+        setPasswordInput('');
+      }
+      return;
+    }
+
+    if (authMode === 'signup') {
+      const result = await signUpWithEmail(
+        emailInput,
+        passwordInput,
+        confirmPasswordInput
+      );
+      if (result.ok) {
+        setPasswordInput('');
+        setConfirmPasswordInput('');
+        setInfoMessage(
+          result.verificationEmailSent
+            ? '인증 메일을 발송했습니다. 메일함에서 인증 링크를 눌러 주세요.'
+            : '계정이 생성되었습니다. 아래 버튼으로 인증 메일을 다시 보내실 수 있습니다.'
+        );
+      }
+      return;
+    }
+
+    const result = await sendPasswordReset(emailInput);
+    if (result.ok) {
+      setInfoMessage(
+        '비밀번호 재설정 메일을 발송했습니다. 메일함(스팸함 포함)에서 비밀번호를 설정한 뒤 앱에서 바로 로그인해 주세요.'
+      );
+    }
+  };
+
+  const handleCheckEmailVerified = async () => {
+    setInfoMessage(null);
+    const result = await refreshEmailVerificationStatus();
+    if (result.ok && !result.verified) {
+      setInfoMessage(
+        '아직 이메일 인증이 완료되지 않았습니다. 메일함(스팸함 포함)에서 인증 링크를 먼저 누른 뒤 다시 확인해 주세요.'
+      );
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (resendCooldownSec > 0) return;
+    setInfoMessage(null);
+    const result = await resendVerificationEmail();
+    if (result.ok) {
+      setResendCooldownSec(30);
+      setInfoMessage('인증 메일을 다시 보냈습니다. 메일함을 확인해 주세요.');
     }
   };
 
@@ -190,105 +271,370 @@ export function AuthGate() {
           {/* STATE 1: UNAUTHENTICATED */}
           {gateState === 'unauthenticated' && (
             <section className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-              <div className="bg-gradient-to-br from-[#1E3A8A] to-[#172554] px-6 py-7 text-white">
-                <p className="text-xs font-semibold text-amber-300 tracking-wide mb-1.5">
+              <div className="bg-gradient-to-br from-[#1E3A8A] to-[#172554] px-6 py-6 text-white">
+                <p className="text-xs font-semibold text-amber-300 tracking-wide mb-1">
                   여수엑스포관리(주) 임직원 전용 플랫폼
                 </p>
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight leading-snug">
                   안전보건 서류 진단 매뉴얼
                 </h1>
-                <p className="text-xs sm:text-sm text-blue-100/90 mt-2 leading-relaxed">
-                  도급·용역·공사 발주 서류 진단, ISO 45001 법령·사규 열람, 개인별 발주 체크리스트 관리는 관리자 승인된 임직원만 이용할 수 있습니다.
+                <p className="text-xs sm:text-sm text-blue-100/90 mt-1.5 leading-relaxed">
+                  도급·용역·공사 발주 서류 진단, 안전문서 생성, 발주 체크리스트 관리를 앱 내에서 바로 로그인해 이용하세요.
                 </p>
               </div>
 
-              <div className="p-6 sm:p-7 space-y-6">
-                {/* 3-Step Onboarding Process */}
-                <div className="space-y-2.5">
-                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                    이용 절차 안내
+              <div className="p-5 sm:p-7 space-y-5">
+                {authMode !== 'reset' ? (
+                  <div
+                    role="tablist"
+                    aria-label="로그인 및 회원가입 전환"
+                    className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 border border-slate-200/80"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={authMode === 'login'}
+                      onClick={() => switchAuthMode('login')}
+                      className={`min-h-[40px] rounded-lg text-sm font-bold transition-all ${
+                        authMode === 'login'
+                          ? 'bg-white text-[#1E3A8A] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      로그인
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={authMode === 'signup'}
+                      onClick={() => switchAuthMode('signup')}
+                      className={`min-h-[40px] rounded-lg text-sm font-bold transition-all ${
+                        authMode === 'signup'
+                          ? 'bg-white text-[#1E3A8A] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      회원가입
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <KeyRound
+                        className="w-4 h-4 text-[#1E3A8A]"
+                        aria-hidden="true"
+                      />
+                      <h2 className="text-sm font-bold text-slate-900">
+                        비밀번호 재설정 · 앱 비밀번호 설정
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => switchAuthMode('login')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-[#1E3A8A]"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>로그인</span>
+                    </button>
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => void handleEmailAuthSubmit(e)}
+                  noValidate
+                  className="space-y-3.5"
+                >
+                  <div>
+                    <label
+                      htmlFor="auth-email"
+                      className="block text-xs font-bold text-slate-700 mb-1.5"
+                    >
+                      이메일 주소
+                    </label>
+                    <div className="relative">
+                      <Mail
+                        className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      />
+                      <input
+                        id="auth-email"
+                        type="email"
+                        inputMode="email"
+                        autoComplete="email"
+                        required
+                        maxLength={USER_FIELD_LIMITS.emailMax}
+                        value={emailInput}
+                        onChange={(e) => setEmailInput(e.target.value)}
+                        placeholder="name@company.com"
+                        className="w-full min-h-[46px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A] focus:border-[#1E3A8A]"
+                      />
+                    </div>
+                  </div>
+
+                  {authMode !== 'reset' && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label
+                          htmlFor="auth-password"
+                          className="block text-xs font-bold text-slate-700"
+                        >
+                          비밀번호
+                        </label>
+                        {authMode === 'signup' && (
+                          <span className="text-[11px] text-slate-500">
+                            {PASSWORD_MIN_LENGTH}자 이상
+                          </span>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <Lock
+                          className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        <input
+                          id="auth-password"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete={
+                            authMode === 'login'
+                              ? 'current-password'
+                              : 'new-password'
+                          }
+                          required
+                          minLength={
+                            authMode === 'signup' ? PASSWORD_MIN_LENGTH : 1
+                          }
+                          maxLength={PASSWORD_MAX_LENGTH}
+                          value={passwordInput}
+                          onChange={(e) => setPasswordInput(e.target.value)}
+                          placeholder={
+                            authMode === 'signup'
+                              ? '비밀번호 입력 (6자 이상)'
+                              : '비밀번호 입력'
+                          }
+                          className="w-full min-h-[46px] pl-10 pr-11 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A] focus:border-[#1E3A8A]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          aria-label={
+                            showPassword ? '비밀번호 숨기기' : '비밀번호 보기'
+                          }
+                          className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+                        >
+                          {showPassword ? (
+                            <EyeOff className="w-4 h-4" aria-hidden="true" />
+                          ) : (
+                            <Eye className="w-4 h-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {authMode === 'signup' && (
+                    <div>
+                      <label
+                        htmlFor="auth-password-confirm"
+                        className="block text-xs font-bold text-slate-700 mb-1.5"
+                      >
+                        비밀번호 확인
+                      </label>
+                      <div className="relative">
+                        <Lock
+                          className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        <input
+                          id="auth-password-confirm"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          required
+                          minLength={PASSWORD_MIN_LENGTH}
+                          maxLength={PASSWORD_MAX_LENGTH}
+                          value={confirmPasswordInput}
+                          onChange={(e) =>
+                            setConfirmPasswordInput(e.target.value)
+                          }
+                          placeholder="비밀번호를 한 번 더 입력해 주세요"
+                          className="w-full min-h-[46px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A] focus:border-[#1E3A8A]"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {authMode === 'reset' && (
+                    <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-200/80 rounded-xl p-3">
+                      가입하신 이메일 주소를 입력하면 비밀번호 설정 링크를 보내드립니다. 기존에 Google로 로그인하던 계정도 이메일을 입력해 앱 전용 비밀번호를 설정할 수 있습니다.
+                    </p>
+                  )}
+
+                  {authError && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2.5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm text-red-800"
+                    >
+                      <AlertCircle
+                        className="w-4 h-4 text-red-600 shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span>{authError}</span>
+                    </div>
+                  )}
+
+                  {infoMessage && (
+                    <div
+                      role="status"
+                      className="flex items-start gap-2.5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900"
+                    >
+                      <CheckCircle2
+                        className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span>{infoMessage}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={authActionLoading}
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-[#1E3A8A] hover:bg-[#1E40AF] text-white text-sm sm:text-base font-bold shadow-xs active:scale-[0.99] disabled:opacity-60 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A] focus-visible:ring-offset-2"
+                  >
+                    {authActionLoading && (
+                      <Loader2
+                        className="w-4 h-4 animate-spin"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>
+                      {authMode === 'login'
+                        ? authActionLoading
+                          ? '로그인 중...'
+                          : '앱 계정으로 로그인'
+                        : authMode === 'signup'
+                          ? authActionLoading
+                            ? '계정 생성 중...'
+                            : '계정 만들기'
+                          : authActionLoading
+                            ? '메일 발송 중...'
+                            : '비밀번호 재설정 메일 보내기'}
+                    </span>
+                  </button>
+
+                  {authMode === 'login' && (
+                    <div className="flex items-center justify-between pt-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => switchAuthMode('reset')}
+                        className="font-semibold text-slate-600 hover:text-[#1E3A8A] underline-offset-2 hover:underline"
+                      >
+                        비밀번호 찾기 / 앱 비밀번호 설정
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => switchAuthMode('signup')}
+                        className="font-bold text-[#1E3A8A] hover:underline underline-offset-2"
+                      >
+                        처음 이용하시나요? 회원가입
+                      </button>
+                    </div>
+                  )}
+                </form>
+
+                {/* Standard browsers (non-WebView) keep optional Google sign-in */}
+                {!mobileAuthEnv.isInAppBrowser && authMode !== 'reset' && (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="relative flex items-center">
+                      <div className="flex-1 border-t border-slate-200" />
+                      <span className="px-3 text-[11px] font-semibold text-slate-400">
+                        또는 브라우저에서 간편 로그인
+                      </span>
+                      <div className="flex-1 border-t border-slate-200" />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void signInWithGoogle()}
+                      disabled={authActionLoading}
+                      className="w-full inline-flex items-center justify-center gap-2.5 min-h-[46px] px-4 rounded-xl bg-white border border-slate-300 hover:border-[#1E3A8A] hover:bg-blue-50/40 text-slate-800 text-sm font-bold shadow-xs active:scale-[0.99] disabled:opacity-60 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]"
+                    >
+                      <GoogleMark />
+                      <span>Google 계정으로 계속하기</span>
+                    </button>
+
+                    {mobileAuthEnv.isMobile && !mobileAuthEnv.isInIframe && (
+                      <button
+                        type="button"
+                        onClick={() => void signInWithGoogleRedirect()}
+                        disabled={authActionLoading}
+                        className="w-full min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-500 hover:text-[#1E3A8A] hover:bg-slate-50 transition-colors"
+                      >
+                        Google 팝업이 열리지 않으면 리다이렉트 방식으로 로그인
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Compact 3-Step Onboarding Strip */}
+                <div className="pt-3 border-t border-slate-100">
+                  <p className="text-[11px] font-bold text-slate-500 mb-2">
+                    이용 절차
                   </p>
-                  <ol className="space-y-2.5">
-                    <li className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
-                      <span className="w-6 h-6 rounded-lg bg-[#1E3A8A] text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  <ol className="grid grid-cols-3 gap-2 text-center">
+                    <li className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="inline-flex w-5 h-5 rounded-md bg-[#1E3A8A] text-white text-[11px] font-bold items-center justify-center mb-1">
                         1
                       </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900">
-                          Google 계정으로 로그인
-                        </p>
-                        <p className="text-xs text-slate-600 mt-0.5">
-                          본인 확인을 위해 Google 계정으로 로그인합니다.
-                        </p>
-                      </div>
+                      <p className="text-[11px] font-bold text-slate-800 leading-tight">
+                        이메일 로그인·가입
+                      </p>
                     </li>
-                    <li className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
-                      <span className="w-6 h-6 rounded-lg bg-[#1E3A8A] text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    <li className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="inline-flex w-5 h-5 rounded-md bg-[#1E3A8A] text-white text-[11px] font-bold items-center justify-center mb-1">
                         2
                       </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900">
-                          회원가입 승인 요청 제출
-                        </p>
-                        <p className="text-xs text-slate-600 mt-0.5">
-                          최초 로그인 시 성명과 소속 부서를 입력해 승인을 요청합니다.
-                        </p>
-                      </div>
+                      <p className="text-[11px] font-bold text-slate-800 leading-tight">
+                        소속 정보 제출
+                      </p>
                     </li>
-                    <li className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100">
-                      <span className="w-6 h-6 rounded-lg bg-[#F59E0B] text-slate-950 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    <li className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                      <span className="inline-flex w-5 h-5 rounded-md bg-[#F59E0B] text-slate-950 text-[11px] font-bold items-center justify-center mb-1">
                         3
                       </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900">
-                          관리자 승인 후 즉시 이용
-                        </p>
-                        <p className="text-xs text-slate-600 mt-0.5">
-                          관리자가 승인하면 화면이 자동으로 전환되며 발주 체크리스트가 클라우드에 안전하게 저장됩니다.
-                        </p>
-                      </div>
+                      <p className="text-[11px] font-bold text-slate-800 leading-tight">
+                        관리자 승인 후 이용
+                      </p>
                     </li>
                   </ol>
                 </div>
+              </div>
+            </section>
+          )}
 
-                {mobileAuthEnv.isInAppBrowser && (
-                  <div
-                    role="region"
-                    aria-label="모바일 외부 브라우저 안내"
-                    className="rounded-xl bg-amber-50 border border-amber-300 p-4 space-y-2.5 text-xs text-amber-950"
-                  >
-                    <p className="font-bold text-amber-900">
-                      {mobileAuthEnv.inAppBrowserName}에서 열렸습니다
-                    </p>
-                    <p className="leading-relaxed">
-                      인앱 브라우저에서는 Google 보안 정책으로 로그인 오류(&ldquo;The requested action is invalid&rdquo;)가 발생할 수 있습니다. Chrome 또는 Safari 기본 브라우저로 열어 로그인해 주세요.
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      {mobileAuthEnv.isAndroid && androidChromeIntent && (
-                        <a
-                          href={androidChromeIntent}
-                          className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg bg-[#1E3A8A] text-white font-bold hover:bg-[#1E40AF] transition-colors"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>Chrome 브라우저로 열기</span>
-                        </a>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyAppUrl()}
-                        className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg bg-white border border-amber-300 text-amber-950 font-semibold hover:bg-amber-100/60 transition-colors"
-                      >
-                        <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>{copiedUrl ? '주소 복사됨' : '앱 주소 복사'}</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
+          {/* STATE 1.5: NEEDS EMAIL VERIFICATION */}
+          {gateState === 'needs_email_verification' && firebaseUser && (
+            <section className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-6 sm:p-7 text-center space-y-5">
+                <div className="w-14 h-14 rounded-2xl bg-blue-50 border border-blue-200 text-[#1E3A8A] flex items-center justify-center mx-auto">
+                  <MailCheck className="w-7 h-7" aria-hidden="true" />
+                </div>
+
+                <div className="space-y-1.5">
+                  <h1 className="text-lg sm:text-xl font-bold text-slate-900">
+                    이메일 인증을 완료해 주세요
+                  </h1>
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    계정 보안을 위해 아래 이메일로 인증 링크를 보냈습니다. 메일함에서 인증 링크를 누른 뒤, 아래 <strong>이메일 인증 완료 확인</strong> 버튼을 눌러 주세요.
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-sm font-bold text-slate-900 truncate">
+                  {firebaseUser.email}
+                </div>
 
                 {authError && (
                   <div
                     role="alert"
-                    className="flex items-start gap-2.5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm text-red-800"
+                    className="flex items-start gap-2.5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-left text-xs sm:text-sm text-red-800"
                   >
                     <AlertCircle
                       className="w-4 h-4 text-red-600 shrink-0 mt-0.5"
@@ -298,40 +644,57 @@ export function AuthGate() {
                   </div>
                 )}
 
+                {infoMessage && (
+                  <div
+                    role="status"
+                    className="flex items-start gap-2.5 p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-left text-xs sm:text-sm text-blue-900"
+                  >
+                    <CheckCircle2
+                      className="w-4 h-4 text-[#1E3A8A] shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <span>{infoMessage}</span>
+                  </div>
+                )}
+
                 <div className="space-y-2.5">
                   <button
                     type="button"
-                    onClick={() => void signInWithGoogle()}
+                    onClick={() => void handleCheckEmailVerified()}
                     disabled={authActionLoading}
-                    className="w-full inline-flex items-center justify-center gap-2.5 min-h-[50px] px-5 rounded-xl bg-white border-2 border-slate-300 hover:border-[#1E3A8A] hover:bg-blue-50/40 text-slate-900 text-sm sm:text-base font-bold shadow-xs active:scale-[0.99] disabled:opacity-60 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]"
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-xl bg-[#1E3A8A] hover:bg-[#1E40AF] text-white text-sm font-bold active:scale-[0.99] disabled:opacity-60 transition-all"
                   >
                     {authActionLoading ? (
-                      <Loader2
-                        className="w-5 h-5 animate-spin text-[#1E3A8A]"
-                        aria-hidden="true"
-                      />
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                     ) : (
-                      <GoogleMark />
+                      <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                     )}
+                    <span>이메일 인증 완료 확인</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleResendVerification()}
+                    disabled={authActionLoading || resendCooldownSec > 0}
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-sm font-semibold disabled:opacity-60 transition-colors"
+                  >
+                    <RefreshCw className="w-4 h-4" aria-hidden="true" />
                     <span>
-                      {authActionLoading
-                        ? 'Google 로그인 진행 중...'
-                        : 'Google 계정으로 로그인 / 가입 신청'}
+                      {resendCooldownSec > 0
+                        ? `인증 메일 다시 보내기 (${resendCooldownSec}초 후 가능)`
+                        : '인증 메일 다시 보내기'}
                     </span>
                   </button>
 
-                  {mobileAuthEnv.isMobile &&
-                    !mobileAuthEnv.isInIframe &&
-                    !mobileAuthEnv.isInAppBrowser && (
-                      <button
-                        type="button"
-                        onClick={() => void signInWithGoogleRedirect()}
-                        disabled={authActionLoading}
-                        className="w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-[#1E3A8A] hover:bg-slate-50 transition-colors"
-                      >
-                        모바일 팝업이 열리지 않으면 리다이렉트 방식으로 로그인하기
-                      </button>
-                    )}
+                  <button
+                    type="button"
+                    onClick={() => void signOutUser()}
+                    disabled={authActionLoading}
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold transition-colors"
+                  >
+                    <LogOut className="w-4 h-4" aria-hidden="true" />
+                    <span>다른 계정으로 로그인 (로그아웃)</span>
+                  </button>
                 </div>
               </div>
             </section>
@@ -698,7 +1061,7 @@ export function AuthGate() {
         </div>
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-3.5 px-4">
+      <footer className="border-t border-slate-200 bg-white pt-3.5 pb-6 sm:py-3.5 px-4 pb-safe">
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-1 text-xs text-slate-500">
           <div className="inline-flex items-center gap-1.5 font-medium text-slate-700">
             <ShieldCheck className="w-4 h-4 text-[#1E3A8A]" aria-hidden="true" />

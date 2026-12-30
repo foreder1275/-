@@ -10,8 +10,12 @@ import {
 } from 'react';
 import {
   browserPopupRedirectResolver,
+  createUserWithEmailAndPassword,
   getRedirectResult,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -42,6 +46,9 @@ import {
   isOfficialDepartment,
   resolveAccessGateState,
   USER_FIELD_LIMITS,
+  validateEmailAddress,
+  validateEmailPasswordLogin,
+  validateEmailPasswordSignup,
   validateSignupRequest,
 } from '../utils/authLogic';
 import {
@@ -56,6 +63,7 @@ import { isStandaloneDisplayMode } from '../utils/pwaHelpers';
 interface AuthContextValue {
   authReady: boolean;
   firebaseUser: User | null;
+  emailVerified: boolean;
   profile: UserProfile | null;
   profileLoaded: boolean;
   gateState: AccessGateState;
@@ -65,6 +73,26 @@ interface AuthContextValue {
   authError: string | null;
   mobileAuthEnv: MobileAuthEnvironment;
   clearAuthError: () => void;
+  signInWithEmail: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  signUpWithEmail: (
+    email: string,
+    password: string,
+    confirmPassword: string
+  ) => Promise<
+    { ok: true; verificationEmailSent: boolean } | { ok: false; error: string }
+  >;
+  sendPasswordReset: (
+    email: string
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  resendVerificationEmail: () => Promise<
+    { ok: true } | { ok: false; error: string }
+  >;
+  refreshEmailVerificationStatus: () => Promise<
+    { ok: true; verified: boolean } | { ok: false; error: string }
+  >;
   signInWithGoogle: () => Promise<void>;
   signInWithGoogleRedirect: () => Promise<void>;
   signOutUser: () => Promise<void>;
@@ -116,6 +144,7 @@ function parseUserProfileDoc(
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [authActionLoading, setAuthActionLoading] = useState(false);
@@ -166,8 +195,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
+      setEmailVerified(Boolean(user?.emailVerified));
       setAuthReady(true);
-      if (!user) {
+      if (!user || !user.emailVerified) {
         setProfile(null);
         setProfileLoaded(true);
       } else {
@@ -182,7 +212,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 2. Subscribe to /users/{uid} profile doc for real-time approval updates
   useEffect(() => {
-    if (!firebaseUser) return;
+    if (!firebaseUser || !emailVerified) return;
 
     const userPath = `users/${firebaseUser.uid}`;
     const userDocRef = doc(db, 'users', firebaseUser.uid);
@@ -252,9 +282,180 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
 
     return () => unsubscribe();
-  }, [firebaseUser]);
+  }, [firebaseUser, emailVerified]);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
+
+  const signInWithEmail = useCallback(
+    async (
+      email: string,
+      password: string
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      setAuthError(null);
+      const validated = validateEmailPasswordLogin({ email, password });
+      if (!validated.ok) {
+        setAuthError(validated.error);
+        return validated;
+      }
+      setAuthActionLoading(true);
+      try {
+        auth.languageCode = 'ko';
+        const cred = await signInWithEmailAndPassword(
+          auth,
+          validated.email,
+          validated.password
+        );
+        setEmailVerified(Boolean(cred.user.emailVerified));
+        return { ok: true };
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : '';
+        const message = formatFirebaseAuthError(code, window.location.host);
+        setAuthError(message);
+        return { ok: false, error: message };
+      } finally {
+        setAuthActionLoading(false);
+      }
+    },
+    []
+  );
+
+  const signUpWithEmail = useCallback(
+    async (
+      email: string,
+      password: string,
+      confirmPassword: string
+    ): Promise<
+      { ok: true; verificationEmailSent: boolean } | { ok: false; error: string }
+    > => {
+      setAuthError(null);
+      const validated = validateEmailPasswordSignup({
+        email,
+        password,
+        confirmPassword,
+      });
+      if (!validated.ok) {
+        setAuthError(validated.error);
+        return validated;
+      }
+      setAuthActionLoading(true);
+      try {
+        auth.languageCode = 'ko';
+        const cred = await createUserWithEmailAndPassword(
+          auth,
+          validated.email,
+          validated.password
+        );
+        let verificationEmailSent = false;
+        try {
+          await sendEmailVerification(cred.user);
+          verificationEmailSent = true;
+        } catch {
+          verificationEmailSent = false;
+        }
+        setEmailVerified(Boolean(cred.user.emailVerified));
+        return { ok: true, verificationEmailSent };
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : '';
+        const message = formatFirebaseAuthError(code, window.location.host);
+        setAuthError(message);
+        return { ok: false, error: message };
+      } finally {
+        setAuthActionLoading(false);
+      }
+    },
+    []
+  );
+
+  const sendPasswordReset = useCallback(
+    async (email: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+      setAuthError(null);
+      const validated = validateEmailAddress(email);
+      if (!validated.ok) {
+        setAuthError(validated.error);
+        return validated;
+      }
+      setAuthActionLoading(true);
+      try {
+        auth.languageCode = 'ko';
+        await sendPasswordResetEmail(auth, validated.email);
+        return { ok: true };
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : '';
+        const message = formatFirebaseAuthError(code, window.location.host);
+        setAuthError(message);
+        return { ok: false, error: message };
+      } finally {
+        setAuthActionLoading(false);
+      }
+    },
+    []
+  );
+
+  const resendVerificationEmail = useCallback(async (): Promise<
+    { ok: true } | { ok: false; error: string }
+  > => {
+    const user = auth.currentUser;
+    if (!user) {
+      return { ok: false, error: '로그인 상태를 확인할 수 없습니다.' };
+    }
+    setAuthError(null);
+    setAuthActionLoading(true);
+    try {
+      auth.languageCode = 'ko';
+      await sendEmailVerification(user);
+      return { ok: true };
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      const message = formatFirebaseAuthError(code, window.location.host);
+      setAuthError(message);
+      return { ok: false, error: message };
+    } finally {
+      setAuthActionLoading(false);
+    }
+  }, []);
+
+  const refreshEmailVerificationStatus = useCallback(async (): Promise<
+    { ok: true; verified: boolean } | { ok: false; error: string }
+  > => {
+    const user = auth.currentUser;
+    if (!user) {
+      return { ok: false, error: '로그인 상태를 확인할 수 없습니다.' };
+    }
+    setAuthError(null);
+    setAuthActionLoading(true);
+    try {
+      await user.reload();
+      if (user.emailVerified) {
+        await user.getIdToken(true);
+        setProfileLoaded(false);
+        setEmailVerified(true);
+        return { ok: true, verified: true };
+      }
+      return { ok: true, verified: false };
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      const message = formatFirebaseAuthError(code, window.location.host);
+      setAuthError(message);
+      return { ok: false, error: message };
+    } finally {
+      setAuthActionLoading(false);
+    }
+  }, []);
 
   const signInWithGoogleRedirect = useCallback(async () => {
     setAuthError(null);
@@ -287,7 +488,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (flow === 'in-app-blocked') {
       setAuthError(
-        `${mobileAuthEnv.inAppBrowserName ?? '인앱 브라우저'}에서는 Google 보안 정책으로 로그인이 차단될 수 있습니다. 상단의 "Chrome/외부 브라우저로 열기" 버튼을 이용해 주세요.`
+        '앱 내 화면에서는 Google 외부 팝업이 제한됩니다. 상단의 이메일·비밀번호 계정으로 바로 로그인해 주세요.'
       );
       return;
     }
@@ -451,10 +652,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resolveAccessGateState({
         authReady,
         isAuthenticated: firebaseUser !== null,
+        emailVerified,
         profileLoaded,
         profile,
       }),
-    [authReady, firebaseUser, profileLoaded, profile]
+    [authReady, firebaseUser, emailVerified, profileLoaded, profile]
   );
 
   const isApproved = gateState === 'approved';
@@ -465,6 +667,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       authReady,
       firebaseUser,
+      emailVerified,
       profile,
       profileLoaded,
       gateState,
@@ -474,6 +677,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authError,
       mobileAuthEnv,
       clearAuthError,
+      signInWithEmail,
+      signUpWithEmail,
+      sendPasswordReset,
+      resendVerificationEmail,
+      refreshEmailVerificationStatus,
       signInWithGoogle,
       signInWithGoogleRedirect,
       signOutUser,
@@ -483,6 +691,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       authReady,
       firebaseUser,
+      emailVerified,
       profile,
       profileLoaded,
       gateState,
@@ -492,6 +701,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authError,
       mobileAuthEnv,
       clearAuthError,
+      signInWithEmail,
+      signUpWithEmail,
+      sendPasswordReset,
+      resendVerificationEmail,
+      refreshEmailVerificationStatus,
       signInWithGoogle,
       signInWithGoogleRedirect,
       signOutUser,

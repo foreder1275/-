@@ -59,6 +59,68 @@ export const CHECKLIST_FIELD_LIMITS = {
 } as const;
 
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export const PASSWORD_MIN_LENGTH = 6;
+export const PASSWORD_MAX_LENGTH = 128;
+
+export function validateEmailAddress(
+  rawEmail: string
+): { ok: true; email: string } | { ok: false; error: string } {
+  const email = rawEmail.trim().toLowerCase();
+  if (!email) {
+    return { ok: false, error: '이메일 주소를 입력해 주세요.' };
+  }
+  if (email.length > USER_FIELD_LIMITS.emailMax || !EMAIL_PATTERN.test(email)) {
+    return { ok: false, error: '올바른 이메일 주소 형식을 입력해 주세요.' };
+  }
+  return { ok: true, email };
+}
+
+export function validateEmailPasswordLogin(input: {
+  email: string;
+  password: string;
+}): { ok: true; email: string; password: string } | { ok: false; error: string } {
+  const emailCheck = validateEmailAddress(input.email);
+  if (!emailCheck.ok) return emailCheck;
+
+  if (!input.password) {
+    return { ok: false, error: '비밀번호를 입력해 주세요.' };
+  }
+  if (input.password.length > PASSWORD_MAX_LENGTH) {
+    return {
+      ok: false,
+      error: `비밀번호는 ${PASSWORD_MAX_LENGTH}자 이하로 입력해 주세요.`,
+    };
+  }
+  return { ok: true, email: emailCheck.email, password: input.password };
+}
+
+export function validateEmailPasswordSignup(input: {
+  email: string;
+  password: string;
+  confirmPassword: string;
+}): { ok: true; email: string; password: string } | { ok: false; error: string } {
+  const emailCheck = validateEmailAddress(input.email);
+  if (!emailCheck.ok) return emailCheck;
+
+  if (input.password.length < PASSWORD_MIN_LENGTH) {
+    return {
+      ok: false,
+      error: `비밀번호는 ${PASSWORD_MIN_LENGTH}자 이상으로 입력해 주세요.`,
+    };
+  }
+  if (input.password.length > PASSWORD_MAX_LENGTH) {
+    return {
+      ok: false,
+      error: `비밀번호는 ${PASSWORD_MAX_LENGTH}자 이하로 입력해 주세요.`,
+    };
+  }
+  if (input.password !== input.confirmPassword) {
+    return { ok: false, error: '비밀번호와 비밀번호 확인이 일치하지 않습니다.' };
+  }
+  return { ok: true, email: emailCheck.email, password: input.password };
+}
 
 export function isOfficialDepartment(value: string): value is OfficialDepartment {
   return (OFFICIAL_DEPARTMENTS as readonly string[]).includes(value);
@@ -145,6 +207,7 @@ export function validateRejectionReason(
 export function resolveAccessGateState(params: {
   authReady: boolean;
   isAuthenticated: boolean;
+  emailVerified?: boolean;
   profileLoaded: boolean;
   profile: Pick<UserProfile, 'status'> | null;
 }): AccessGateState {
@@ -153,6 +216,9 @@ export function resolveAccessGateState(params: {
   }
   if (!params.isAuthenticated) {
     return 'unauthenticated';
+  }
+  if (params.emailVerified === false) {
+    return 'needs_email_verification';
   }
   if (!params.profileLoaded) {
     return 'loading';

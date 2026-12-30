@@ -109,24 +109,41 @@ export function formatFirebaseAuthError(
   currentHost?: string
 ): string {
   switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return '이메일 또는 비밀번호가 올바르지 않습니다. 계정이 없다면 회원가입 탭에서 먼저 계정을 만들어 주세요.';
+    case 'auth/invalid-email':
+      return '올바른 이메일 주소 형식을 입력해 주세요.';
+    case 'auth/email-already-in-use':
+      return '이미 가입된 이메일 주소입니다. 로그인 탭에서 로그인하거나 비밀번호 재설정을 이용해 주세요.';
+    case 'auth/weak-password':
+      return '비밀번호는 영문·숫자 등을 포함해 6자 이상으로 입력해 주세요.';
+    case 'auth/operation-not-allowed':
+    case 'auth/admin-restricted-operation':
+      return 'Firebase 콘솔에서 이메일/비밀번호 로그인이 아직 활성화되지 않았습니다. Firebase Console > Authentication > Sign-in method에서 "이메일/비밀번호"를 사용 설정해 주세요.';
+    case 'auth/too-many-requests':
+      return '로그인 또는 인증 요청이 잠시 제한되었습니다. 잠시 후 다시 시도해 주세요.';
+    case 'auth/user-disabled':
+      return '비활성화된 계정입니다. 시설안전부 관리자에게 문의해 주세요.';
     case 'auth/popup-closed-by-user':
       return '로그인 창이 닫혔습니다. 다시 시도해 주세요.';
     case 'auth/cancelled-popup-request':
       return '이전 로그인 요청이 취소되었습니다. 다시 로그인 버튼을 눌러 주세요.';
     case 'auth/popup-blocked':
-      return '모바일/브라우저에서 팝업이 차단되었습니다. 아래 "리다이렉트 방식으로 로그인"을 이용하거나 팝업을 허용해 주세요.';
+      return '모바일/브라우저에서 팝업이 차단되었습니다. 이메일 계정 로그인을 이용하거나 팝업을 허용해 주세요.';
     case 'auth/unauthorized-domain':
       return currentHost
         ? `현재 접속 도메인(${currentHost})이 Firebase 승인 도메인에 등록되지 않았습니다. 관리자에게 도메인 등록을 요청하거나 공식 앱 주소로 접속해 주세요.`
         : '현재 접속 도메인이 Firebase 승인 도메인에 등록되지 않았습니다.';
     case 'auth/operation-not-supported-in-this-environment':
-      return '현재 브라우저 환경에서는 팝업 로그인이 제한됩니다. Chrome 또는 Safari 기본 브라우저에서 열어 다시 시도해 주세요.';
+      return '현재 앱 환경에서는 외부 팝업 로그인이 제한됩니다. 상단의 이메일·비밀번호 계정으로 바로 로그인해 주세요.';
     case 'auth/invalid-action-code':
     case 'auth/missing-or-invalid-nonce':
-      return '인증 세션이 만료되었거나 유효하지 않습니다. 외부 브라우저(Chrome/Safari)에서 새로고침 후 다시 로그인해 주세요.';
+      return '인증 세션이 만료되었거나 유효하지 않습니다. 다시 시도하거나 Chrome/Safari에서 새로고침해 주세요.';
     case 'auth/network-request-failed':
       return '네트워크 연결이 불안정합니다. Wi-Fi 또는 모바일 데이터 상태를 확인한 뒤 다시 시도해 주세요.';
     default:
-      return 'Google 로그인 중 오류가 발생했습니다. 모바일 인앱 브라우저(카카오톡·네이버 등)인 경우 Chrome 또는 Safari로 열어 다시 시도해 주세요.';
+      return '로그인 처리 중 오류가 발생했습니다. 입력 정보를 확인한 뒤 다시 시도해 주세요.';
   }
 }

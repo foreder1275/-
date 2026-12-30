@@ -33,6 +33,7 @@ export interface SignupRequestInput {
 export type AccessGateState =
   | 'loading'
   | 'unauthenticated'
+  | 'needs_email_verification'
   | 'needs_signup'
   | 'pending'
   | 'rejected'

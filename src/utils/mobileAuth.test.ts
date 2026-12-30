@@ -93,7 +93,7 @@ test('buildAndroidChromeIntentUrl constructs valid Chrome intent link', () => {
   assert.equal(buildAndroidChromeIntentUrl('javascript:alert(1)'), null);
 });
 
-test('formatFirebaseAuthError includes host on unauthorized domain and helpful message for invalid action', () => {
+test('formatFirebaseAuthError includes host on unauthorized domain and helpful messages for email/password errors', () => {
   const domainMsg = formatFirebaseAuthError(
     'auth/unauthorized-domain',
     'example.run.app'
@@ -102,4 +102,13 @@ test('formatFirebaseAuthError includes host on unauthorized domain and helpful m
 
   const invalidMsg = formatFirebaseAuthError('auth/invalid-action-code');
   assert.ok(invalidMsg.includes('Chrome/Safari'));
+
+  const badCredMsg = formatFirebaseAuthError('auth/invalid-credential');
+  assert.ok(badCredMsg.includes('이메일 또는 비밀번호'));
+
+  const disabledProviderMsg = formatFirebaseAuthError('auth/operation-not-allowed');
+  assert.ok(disabledProviderMsg.includes('이메일/비밀번호'));
+
+  const duplicateMsg = formatFirebaseAuthError('auth/email-already-in-use');
+  assert.ok(duplicateMsg.includes('이미 가입된'));
 });

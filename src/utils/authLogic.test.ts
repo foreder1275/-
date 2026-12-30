@@ -11,6 +11,9 @@ import {
   sanitizeChecklistForFirestore,
   summarizeUsersByStatus,
   USER_FIELD_LIMITS,
+  validateEmailAddress,
+  validateEmailPasswordLogin,
+  validateEmailPasswordSignup,
   validateRejectionReason,
   validateSignupRequest,
 } from './authLogic';
@@ -152,10 +155,65 @@ test('resolveAccessGateState transitions cleanly across all auth and approval st
     resolveAccessGateState({
       authReady: true,
       isAuthenticated: true,
+      emailVerified: false,
+      profileLoaded: true,
+      profile: null,
+    }),
+    'needs_email_verification'
+  );
+  assert.equal(
+    resolveAccessGateState({
+      authReady: true,
+      isAuthenticated: true,
+      emailVerified: true,
       profileLoaded: true,
       profile: { status: 'approved' },
     }),
     'approved'
+  );
+});
+
+test('validateEmailAddress, validateEmailPasswordLogin, and validateEmailPasswordSignup enforce rules', () => {
+  assert.equal(validateEmailAddress('').ok, false);
+  assert.equal(validateEmailAddress('not-an-email').ok, false);
+  const validEmail = validateEmailAddress('  Staff@YEMC.co.kr ');
+  assert.equal(validEmail.ok, true);
+  if (validEmail.ok) {
+    assert.equal(validEmail.email, 'staff@yemc.co.kr');
+  }
+
+  assert.equal(
+    validateEmailPasswordLogin({ email: 'user@yemc.co.kr', password: '' }).ok,
+    false
+  );
+  assert.equal(
+    validateEmailPasswordLogin({ email: 'user@yemc.co.kr', password: 'secret' }).ok,
+    true
+  );
+
+  assert.equal(
+    validateEmailPasswordSignup({
+      email: 'user@yemc.co.kr',
+      password: '123',
+      confirmPassword: '123',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateEmailPasswordSignup({
+      email: 'user@yemc.co.kr',
+      password: 'password123',
+      confirmPassword: 'password456',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateEmailPasswordSignup({
+      email: 'user@yemc.co.kr',
+      password: 'password123',
+      confirmPassword: 'password123',
+    }).ok,
+    true
   );
 });
 
